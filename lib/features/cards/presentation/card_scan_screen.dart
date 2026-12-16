@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
@@ -8,6 +9,9 @@ import 'package:permission_handler/permission_handler.dart';
 import '../../../core/haptics/haptic_service.dart';
 import '../../../core/motion/studio_page_route.dart';
 import '../../../core/scanning/live_frame_reader.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../shared/widgets/scan_morph/scan_morph_shaders.dart';
+import '../../../shared/widgets/scan_morph/scan_morph_stage.dart';
 import '../../../shared/widgets/scanner/scanner_chrome.dart';
 import '../../../shared/widgets/scanner_capture_button.dart';
 import '../application/card_scan_service.dart';
@@ -60,6 +64,7 @@ class _CardScanScreenState extends State<CardScanScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    unawaited(ScanMorphShaders.warmUp());
     unawaited(_requestPermissionAndInit());
   }
 
@@ -233,20 +238,34 @@ class _CardScanScreenState extends State<CardScanScreen>
       await _controller?.pausePreview();
     } catch (_) {}
     if (!mounted) return;
-    await Navigator.of(context).push(
-      studioPageRoute<void>(
-        builder: (_) => CardReviewScreen(
-          number: merged.number,
-          holderName: merged.holderName,
-          expiryMonth: merged.expiryMonth,
-          expiryYear: merged.expiryYear,
-          cvv: merged.cvv,
-          frontPath: _frontPath,
-          backPath: includeBack ? _backPath : null,
-          fromScan: true,
-        ),
-      ),
+    final Widget review = CardReviewScreen(
+      number: merged.number,
+      holderName: merged.holderName,
+      expiryMonth: merged.expiryMonth,
+      expiryYear: merged.expiryYear,
+      cvv: merged.cvv,
+      frontPath: _frontPath,
+      backPath: includeBack ? _backPath : null,
+      fromScan: true,
     );
+
+    final String? morphSourcePath = _frontPath;
+    if (morphSourcePath != null && File(morphSourcePath).existsSync()) {
+      await Navigator.of(context).push<void>(
+        PageRouteBuilder<void>(
+          pageBuilder: (_, _, _) => _CardMorphReviewHost(
+            imagePath: morphSourcePath,
+            reviewScreen: review,
+          ),
+          transitionsBuilder: (_, animation, _, child) =>
+              FadeTransition(opacity: animation, child: child),
+        ),
+      );
+    } else {
+      await Navigator.of(context).push(
+        studioPageRoute<void>(builder: (_) => review),
+      );
+    }
     if (!mounted) return;
     try {
       await _controller?.resumePreview();
@@ -325,49 +344,40 @@ class _CardScanScreenState extends State<CardScanScreen>
       fit: StackFit.expand,
       children: <Widget>[
         CameraPreview(controller),
-        CustomPaint(painter: _CardFramePainter(locked: _locked)),
-        SafeArea(
-          child: Align(
-            alignment: Alignment.topLeft,
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: ScannerGlassButton(
-                icon: Icons.arrow_back_rounded,
-                onTap: _back,
-              ),
-            ),
+        CustomPaint(
+          painter: ScannerAlignmentScrim(
+            aspectRatio: 1.586,
+            locked: _locked,
+          ),
+        ),
+        Align(
+          alignment: Alignment.topCenter,
+          child: ScannerTopBar(
+            title: front ? 'Scan card front' : 'Scan card back',
+            backIcon: front ? Icons.close_rounded : Icons.arrow_back_rounded,
+            onBack: _back,
           ),
         ),
         Align(
           alignment: Alignment.bottomCenter,
           child: SafeArea(
+            top: false,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 28),
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.black54,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      _locked
-                          ? 'Got it. Hold still.'
-                          : front
-                          ? 'Front of the card. It reads on its own.'
-                          : 'Back of the card. The number or the code is often here.',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(color: Colors.white, fontSize: 14),
-                    ),
+                  ScannerStatusPill(
+                    text: _locked
+                        ? 'Card locked · Hold still'
+                        : front
+                        ? 'Align front of the card inside the window'
+                        : 'Flip to the back to read remaining details',
+                    locked: _locked,
                   ),
-                  const SizedBox(height: 28),
+                  const SizedBox(height: 24),
                   ScannerCaptureButton(onTap: _capture),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 14),
                   if (front)
                     _TextAction(
                       label: 'Type it instead',
@@ -513,51 +523,93 @@ class _TextAction extends StatelessWidget {
       onPressed: onTap,
       style: TextButton.styleFrom(
         foregroundColor: Colors.white,
-        minimumSize: const Size(48, 48),
+        minimumSize: const Size(48, 44),
       ),
       child: Text(
         label,
-        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+        style: AppFonts.ui(
+          fontSize: 14.5,
+          fontWeight: FontWeight.w600,
+          color: Colors.white.withValues(alpha: 0.86),
+        ),
       ),
     );
   }
 }
 
-class _CardFramePainter extends CustomPainter {
-  const _CardFramePainter({required this.locked});
+/// Plays the cinematic scan sweep over the captured card photo and
+/// portal-morphs directly into the live [CardReviewScreen].
+class _CardMorphReviewHost extends StatefulWidget {
+  const _CardMorphReviewHost({
+    required this.imagePath,
+    required this.reviewScreen,
+  });
 
-  /// Turns the outline green once the frames agree.
-  final bool locked;
+  final String imagePath;
+  final Widget reviewScreen;
 
   @override
-  void paint(Canvas canvas, Size size) {
-    const double hPad = 24;
-    final double frameW = size.width - hPad * 2;
-    final double frameH = frameW / 1.586;
-    final double frameTop = (size.height - frameH) / 2;
-    final RRect frame = RRect.fromRectAndRadius(
-      Rect.fromLTWH(hPad, frameTop, frameW, frameH),
-      const Radius.circular(16),
-    );
-    canvas.drawPath(
-      Path()
-        ..addRect(Rect.fromLTWH(0, 0, size.width, size.height))
-        ..addRRect(frame)
-        ..fillType = PathFillType.evenOdd,
-      Paint()..color = Colors.black.withValues(alpha: 0.60),
-    );
-    canvas.drawRRect(
-      frame,
-      Paint()
-        ..color = locked
-            ? const Color(0xFF4ADE80)
-            : Colors.white.withValues(alpha: 0.75)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.5,
-    );
+  State<_CardMorphReviewHost> createState() => _CardMorphReviewHostState();
+}
+
+class _CardMorphReviewHostState extends State<_CardMorphReviewHost> {
+  final ScanMorphController _morphController = ScanMorphController();
+  ui.Image? _cardImage;
+  double _aspect = 1.586;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
   }
 
   @override
-  bool shouldRepaint(_CardFramePainter oldDelegate) =>
-      oldDelegate.locked != locked;
+  void dispose() {
+    _cardImage?.dispose();
+    _morphController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      await ScanMorphShaders.warmUp();
+      final bytes = await File(widget.imagePath).readAsBytes();
+      final ui.Image decoded = await decodeImageFromList(bytes);
+      if (!mounted) {
+        decoded.dispose();
+        return;
+      }
+      setState(() {
+        _cardImage = decoded;
+        _aspect = (decoded.width / decoded.height).clamp(0.65, 1.85);
+      });
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_failed) return widget.reviewScreen;
+    final ui.Image? image = _cardImage;
+    if (image == null) {
+      return const Scaffold(backgroundColor: Colors.black);
+    }
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: ScanMorphStage(
+        controller: _morphController,
+        startImmediately: true,
+        sourceImage: image,
+        documentAspectRatio: _aspect,
+        documentWidthFactor: _aspect >= 1.1 ? 0.88 : 0.70,
+        documentCornerRadius: 14,
+        scanningStatusText: 'Securing card details…',
+        destinationBrightness: Theme.of(context).brightness,
+        sourceDocument: RawImage(image: image, fit: BoxFit.cover),
+        destinationBuilder: (_, _) => widget.reviewScreen,
+      ),
+    );
+  }
 }

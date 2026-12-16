@@ -38,7 +38,6 @@ PLAN.md
 /build/
 /android/build/
 /coverage/
-lib/generated_plugin_registrant.dart
 
 # Local reference material and scratch output (kept on disk, never committed)
 outputs/

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
@@ -8,16 +9,20 @@ import 'package:permission_handler/permission_handler.dart';
 
 import '../../../core/haptics/haptic_service.dart';
 import '../../../core/scanning/live_frame_reader.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/validation/document_validators.dart';
+import '../../../shared/widgets/scan_morph/scan_morph_shaders.dart';
+import '../../../shared/widgets/scan_morph/scan_morph_stage.dart';
 import '../../../shared/widgets/scanner/scanner_chrome.dart';
 import '../../../shared/widgets/scanner_capture_button.dart';
-import '../application/id_scanner_service.dart';
 import '../application/id_media_service.dart';
-import 'id_image_editor.dart';
+import '../application/id_scanner_service.dart';
 import '../domain/id_document.dart';
 import '../domain/id_scan_text.dart';
+import 'cards/id_card_registry.dart';
+import 'id_image_editor.dart';
 
-enum _ScanState { permission, scanning, processing, preview, error }
+enum _ScanState { permission, scanning, preparing, morphing, error }
 
 class IdScannerScreen extends StatefulWidget {
   const IdScannerScreen({super.key, required this.type});
@@ -37,6 +42,13 @@ class _IdScannerScreenState extends State<IdScannerScreen>
   String _errorMessage = '';
   String _qrCodeData = '';
   final _importSession = IdImportSession();
+
+  final ScanMorphController _morphController = ScanMorphController();
+  ui.Image? _alignedImage;
+  double _alignedAspectRatio = 1.586;
+  List<Rect> _highlightBoxes = const <Rect>[];
+  String _morphStatusText = '';
+  int _morphRun = 0;
 
   /// Preview frames are read while the camera is up and pooled here. The
   /// shutter fires by itself once the number agrees across frames (or a
@@ -60,6 +72,7 @@ class _IdScannerScreenState extends State<IdScannerScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    unawaited(ScanMorphShaders.warmUp());
 
     _nameCtrl = TextEditingController();
     _numberCtrl = TextEditingController();
@@ -77,6 +90,8 @@ class _IdScannerScreenState extends State<IdScannerScreen>
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_reader?.stop());
     _controller?.dispose();
+    _alignedImage?.dispose();
+    _morphController.dispose();
     _nameCtrl.dispose();
     _numberCtrl.dispose();
     _dobCtrl.dispose();
@@ -170,10 +185,17 @@ class _IdScannerScreenState extends State<IdScannerScreen>
   Future<void> _resumeScanning() async {
     _votes.clear();
     _frames = 0;
+    _alignedImage?.dispose();
+    _alignedImage = null;
+    _highlightBoxes = const <Rect>[];
+    _morphStatusText = '';
     setState(() {
       _state = _ScanState.scanning;
       _locked = false;
     });
+    try {
+      await _controller?.resumePreview();
+    } catch (_) {}
     await _reader?.start();
   }
 
@@ -185,7 +207,7 @@ class _IdScannerScreenState extends State<IdScannerScreen>
     }
     _isCapturing = true;
     HapticService.impact();
-    setState(() => _state = _ScanState.processing);
+    setState(() => _state = _ScanState.preparing);
     try {
       await _reader?.stop();
       final xFile = await _controller!.takePicture();
@@ -202,12 +224,34 @@ class _IdScannerScreenState extends State<IdScannerScreen>
         await _resumeScanning();
         return;
       }
+
+      // Decode the user-confirmed aligned card image and immediately start the
+      // cinematic scan sweep while OCR extracts fields in parallel.
+      final ui.Image decoded = await decodeImageFromList(edited);
+      if (!mounted) {
+        decoded.dispose();
+        return;
+      }
+      final Size imageSize = Size(
+        decoded.width.toDouble(),
+        decoded.height.toDouble(),
+      );
+      _alignedImage?.dispose();
+      _alignedImage = decoded;
+      _alignedAspectRatio = (decoded.width / decoded.height).clamp(0.55, 1.85);
+      _highlightBoxes = const <Rect>[];
+      _morphStatusText = 'Reading ${_docLabel(widget.type)}…';
+      _morphRun++;
+      setState(() => _state = _ScanState.morphing);
+
       final working = await _importSession.workingImage(edited);
-      final still = await IdScannerService.processImage(
+      final extraction = await IdScannerService.processImageWithHighlights(
         working.path,
         widget.type,
+        imageSize: imageSize,
       );
       if (!mounted) return;
+      final still = extraction.result;
       final live = _votes.result;
       // Settled frame votes outrank one photo; the photo fills the rest.
       final merged = still == null ? live : preferIdFields(live, still);
@@ -217,7 +261,11 @@ class _IdScannerScreenState extends State<IdScannerScreen>
       if (result != null) {
         _qrCodeData = result.qrCodeData;
         _populateControllers(result);
-        setState(() => _state = _ScanState.preview);
+        setState(() {
+          _highlightBoxes = extraction.highlightBoxes;
+          _morphStatusText = 'Securing details…';
+        });
+        _morphController.markExtractionReady();
       } else {
         setState(() {
           _state = _ScanState.error;
@@ -258,6 +306,18 @@ class _IdScannerScreenState extends State<IdScannerScreen>
     qrCodeData: _qrCodeData,
   );
 
+  IdDocument _draftPreviewDocument() => IdDocument(
+    id: 'scan_preview',
+    type: widget.type,
+    holderName: _nameCtrl.text.trim(),
+    documentNumber: _numberCtrl.text.trim(),
+    dateOfBirth: _dobCtrl.text.trim(),
+    fatherName: _fatherCtrl.text.trim(),
+    address: _addressCtrl.text.trim(),
+    gender: _genderCtrl.text.trim(),
+    qrImageBase64: _qrCodeData,
+  );
+
   void _retake() {
     _capturedImagePath = null;
     _errorMessage = '';
@@ -270,18 +330,13 @@ class _IdScannerScreenState extends State<IdScannerScreen>
 
   @override
   Widget build(BuildContext context) {
-    // The camera states are light-on-dark; the review state is a light
-    // sheet. One fixed black background made the review title and back
-    // button black-on-black.
     return Scaffold(
-      backgroundColor: _state == _ScanState.preview
-          ? const Color(0xFFF7F7FA)
-          : Colors.black,
+      backgroundColor: Colors.black,
       body: switch (_state) {
         _ScanState.permission => _buildPermissionDenied(),
         _ScanState.scanning => _buildScanning(),
-        _ScanState.processing => _buildProcessing(),
-        _ScanState.preview => _buildPreview(),
+        _ScanState.preparing => _buildPreparing(),
+        _ScanState.morphing => _buildMorphAndReview(context),
         _ScanState.error => _buildError(),
       },
     );
@@ -290,52 +345,43 @@ class _IdScannerScreenState extends State<IdScannerScreen>
   Widget _buildScanning() {
     if (_controller == null || !_controller!.value.isInitialized) {
       return const Center(
-        child: CircularProgressIndicator(color: Colors.white),
+        child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
       );
     }
     _region = cardGuideRegion(MediaQuery.sizeOf(context));
     return Stack(
       fit: StackFit.expand,
-      children: [
+      children: <Widget>[
         CameraPreview(_controller!),
-        CustomPaint(painter: _CardOverlayPainter(locked: _locked)),
-        SafeArea(
-          child: Align(
-            alignment: Alignment.topLeft,
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: ScannerGlassButton(
-                icon: Icons.arrow_back_rounded,
-                onTap: () => Navigator.of(context).pop(),
-              ),
-            ),
+        CustomPaint(
+          painter: ScannerAlignmentScrim(
+            aspectRatio: 1.586,
+            locked: _locked,
+          ),
+        ),
+        Align(
+          alignment: Alignment.topCenter,
+          child: ScannerTopBar(
+            title: 'Scan ${_docLabel(widget.type)}',
+            onBack: () => Navigator.of(context).pop(),
           ),
         ),
         Align(
           alignment: Alignment.bottomCenter,
           child: SafeArea(
+            top: false,
             child: Padding(
-              padding: const EdgeInsets.only(bottom: 40),
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 34),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.black54,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      _locked
-                          ? 'Got it. Hold still.'
-                          : 'Align ${_docLabel(widget.type)} inside the frame',
-                      style: const TextStyle(color: Colors.white, fontSize: 14),
-                    ),
+                children: <Widget>[
+                  ScannerStatusPill(
+                    text: _locked
+                        ? 'Card locked · Hold still'
+                        : 'Align ${_docLabel(widget.type)} inside the window',
+                    locked: _locked,
                   ),
-                  const SizedBox(height: 28),
+                  const SizedBox(height: 26),
                   ScannerCaptureButton(onTap: _capture),
                 ],
               ),
@@ -346,263 +392,301 @@ class _IdScannerScreenState extends State<IdScannerScreen>
     );
   }
 
-  Widget _buildProcessing() {
+  Widget _buildPreparing() {
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
-        children: [
-          const CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-          const SizedBox(height: 24),
-          Text(
-            'Reading ${_docLabel(widget.type)}…',
-            style: const TextStyle(
+        children: <Widget>[
+          const SizedBox(
+            width: 24,
+            height: 24,
+            child: CircularProgressIndicator(
               color: Colors.white,
-              fontSize: 18,
+              strokeWidth: 2,
+            ),
+          ),
+          const SizedBox(height: 18),
+          Text(
+            'Preparing image…',
+            style: AppFonts.ui(
+              color: Colors.white,
+              fontSize: 16,
               fontWeight: FontWeight.w600,
             ),
           ),
-          const SizedBox(height: 8),
-          const Text(
-            'This may take a few seconds',
-            style: TextStyle(color: Colors.white54, fontSize: 14),
-          ),
         ],
       ),
     );
   }
 
-  Widget _buildPreview() {
-    final isPan = widget.type == IdDocumentType.pan;
-    return SafeArea(
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-            child: Row(
-              children: [
-                ScannerGlassButton(
-                  icon: Icons.arrow_back_rounded,
-                  onTap: _retake,
-                  dark: true,
-                ),
-                const SizedBox(width: 12),
-                const Expanded(
-                  child: Text(
-                    'Review Details',
-                    style: TextStyle(
-                      color: Colors.black,
-                      fontSize: 22,
-                      fontWeight: FontWeight.w800,
+  Widget _buildMorphAndReview(BuildContext context) {
+    final Brightness destBrightness = Theme.of(context).brightness;
+    final ui.Image? image = _alignedImage;
+    return ScanMorphStage(
+      key: ValueKey<int>(_morphRun),
+      controller: _morphController,
+      startImmediately: true,
+      waitForExternalReady: true,
+      sourceImage: image,
+      documentAspectRatio: _alignedAspectRatio,
+      documentWidthFactor: _alignedAspectRatio >= 1.1 ? 0.88 : 0.72,
+      documentCornerRadius: 14,
+      highlightBoxes: _highlightBoxes,
+      scanningStatusText: _morphStatusText,
+      destinationBrightness: destBrightness,
+      sourceDocument: image == null
+          ? const ColoredBox(color: Colors.black)
+          : RawImage(image: image, fit: BoxFit.cover),
+      destinationBuilder: (BuildContext context, double settleProgress) {
+        return _buildReviewSurface(context, settleProgress);
+      },
+    );
+  }
+
+  Widget _buildReviewSurface(BuildContext context, double settleProgress) {
+    final Brightness b = Theme.of(context).brightness;
+    final bool isDark = b == Brightness.dark;
+    final Color bg = AppTheme.background(b);
+    final Color ink = AppTheme.ink(b);
+    final Color primary = AppTheme.primaryOf(b);
+    final Color onPrimary = isDark ? const Color(0xFF111113) : Colors.white;
+    final Color ctaBg = Color.lerp(
+      ink.withValues(alpha: isDark ? 0.14 : 0.10),
+      primary,
+      settleProgress,
+    )!;
+    final Color ctaFg = Color.lerp(
+      ink.withValues(alpha: 0.44),
+      onPrimary,
+      settleProgress,
+    )!;
+    final bool isPan = widget.type == IdDocumentType.pan;
+
+    return ColoredBox(
+      color: bg,
+      child: SafeArea(
+        child: Column(
+          children: <Widget>[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+              child: Row(
+                children: <Widget>[
+                  ScannerGlassButton(
+                    icon: Icons.close_rounded,
+                    onTap: () => Navigator.of(context).pop(),
+                    dark: !isDark,
+                  ),
+                  const Spacer(),
+                  GestureDetector(
+                    onTap: _retake,
+                    child: Container(
+                      height: 36,
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: ink.withValues(alpha: isDark ? 0.12 : 0.08),
+                        borderRadius: BorderRadius.circular(
+                          AppTheme.radiusPill,
+                        ),
+                      ),
+                      child: Text(
+                        'Retake',
+                        style: AppFonts.ui(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: ink,
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.all(20),
-              children: [
-                if (_capturedImagePath != null)
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(20),
-                    child: Image.file(
-                      File(_capturedImagePath!),
-                      height: 160,
-                      fit: BoxFit.cover,
-                    ),
-                  ),
-                const SizedBox(height: 20),
-                const Text(
-                  'Extracted Details',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFF1C1C1E),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                ScannerPreviewField(
-                  label: 'Full Name',
-                  controller: _nameCtrl,
-                  icon: Icons.person_rounded,
-                ),
-                ScannerPreviewField(
-                  label: isPan ? 'PAN Number' : 'Aadhaar Number',
-                  controller: _numberCtrl,
-                  icon: Icons.badge_rounded,
-                ),
-                ScannerPreviewField(
-                  label: 'Date of Birth',
-                  controller: _dobCtrl,
-                  icon: Icons.cake_rounded,
-                ),
-                if (isPan)
-                  ScannerPreviewField(
-                    label: "Father's Name",
-                    controller: _fatherCtrl,
-                    icon: Icons.people_rounded,
-                  ),
-                if (!isPan) ...[
-                  ScannerPreviewField(
-                    label: 'Gender',
-                    controller: _genderCtrl,
-                    icon: Icons.person_outline_rounded,
-                  ),
-                  ScannerPreviewField(
-                    label: 'Address',
-                    controller: _addressCtrl,
-                    icon: Icons.location_on_rounded,
-                    maxLines: 3,
                   ),
                 ],
-                const SizedBox(height: 24),
-                GestureDetector(
-                  onTap: () {
-                    final result = _buildResultFromControllers();
-                    final typeForVal = widget.type == IdDocumentType.pan
-                        ? IdDocumentTypeForValidation.pan
-                        : IdDocumentTypeForValidation.aadhaar;
-
-                    final err = DocumentValidators.validateIdForSave(
-                      dateOfBirth: result.dateOfBirth,
-                      documentNumber: result.documentNumber,
-                      type: typeForVal,
-                    );
-                    if (err != null) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Row(
-                            children: [
-                              const Icon(
-                                Icons.warning_rounded,
-                                color: Colors.white,
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(child: Text(err)),
-                            ],
-                          ),
-                          backgroundColor: const Color(0xFFFF3B30),
-                          behavior: SnackBarBehavior.floating,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          duration: const Duration(seconds: 4),
-                        ),
-                      );
-                      return;
-                    }
-                    Navigator.of(context).pop(result);
-                  },
-                  child: Container(
-                    height: 56,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF07111F),
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                    child: const Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.check_rounded, color: Colors.white),
-                        SizedBox(width: 10),
-                        Text(
-                          'Confirm & Use',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w800,
-                            fontSize: 16,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                GestureDetector(
-                  onTap: _retake,
-                  child: Container(
-                    height: 52,
-                    decoration: BoxDecoration(
-                      border: Border.all(
-                        color: const Color(0xFFE5E5EA),
-                        width: 1.5,
-                      ),
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                    child: const Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.camera_alt_outlined,
-                          color: Color(0xFF1C1C1E),
-                        ),
-                        SizedBox(width: 10),
-                        Text(
-                          'Retake',
-                          style: TextStyle(
-                            color: Color(0xFF1C1C1E),
-                            fontWeight: FontWeight.w700,
-                            fontSize: 16,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
-          ),
-        ],
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+                children: <Widget>[
+                  Text(
+                    isPan ? 'Review PAN card' : 'Review Aadhaar card',
+                    style: AppFonts.ui(
+                      color: ink,
+                      fontSize: 26,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.5,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  AspectRatio(
+                    aspectRatio: 1.586,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+                      child: IdCardRegistry.buildFront(_draftPreviewDocument()),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  ScannerPreviewField(
+                    label: 'Full Name',
+                    controller: _nameCtrl,
+                    icon: Icons.person_rounded,
+                    onChanged: (_) => setState(() {}),
+                  ),
+                  ScannerPreviewField(
+                    label: isPan ? 'PAN Number' : 'Aadhaar Number',
+                    controller: _numberCtrl,
+                    icon: Icons.badge_rounded,
+                    onChanged: (_) => setState(() {}),
+                  ),
+                  ScannerPreviewField(
+                    label: 'Date of Birth',
+                    controller: _dobCtrl,
+                    icon: Icons.cake_rounded,
+                    onChanged: (_) => setState(() {}),
+                  ),
+                  if (isPan)
+                    ScannerPreviewField(
+                      label: "Father's Name",
+                      controller: _fatherCtrl,
+                      icon: Icons.people_rounded,
+                      onChanged: (_) => setState(() {}),
+                    ),
+                  if (!isPan) ...<Widget>[
+                    ScannerPreviewField(
+                      label: 'Gender',
+                      controller: _genderCtrl,
+                      icon: Icons.person_outline_rounded,
+                      onChanged: (_) => setState(() {}),
+                    ),
+                    ScannerPreviewField(
+                      label: 'Address',
+                      controller: _addressCtrl,
+                      icon: Icons.location_on_rounded,
+                      maxLines: 3,
+                      onChanged: (_) => setState(() {}),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 18),
+              child: GestureDetector(
+                onTap: _confirmAndUse,
+                child: Container(
+                  height: AppTheme.controlHeight,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: ctaBg,
+                    borderRadius: BorderRadius.circular(AppTheme.radiusButton),
+                  ),
+                  child: Text(
+                    'Confirm & use',
+                    style: AppFonts.ui(
+                      color: ctaFg,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 16,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
+  }
+
+  void _confirmAndUse() {
+    final result = _buildResultFromControllers();
+    final typeForVal = widget.type == IdDocumentType.pan
+        ? IdDocumentTypeForValidation.pan
+        : IdDocumentTypeForValidation.aadhaar;
+
+    final err = DocumentValidators.validateIdForSave(
+      dateOfBirth: result.dateOfBirth,
+      documentNumber: result.documentNumber,
+      type: typeForVal,
+    );
+    if (err != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Row(
+            children: <Widget>[
+              const Icon(Icons.warning_rounded, color: Colors.white),
+              const SizedBox(width: 10),
+              Expanded(child: Text(err)),
+            ],
+          ),
+          backgroundColor: AppTheme.danger,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppTheme.radiusInput),
+          ),
+          duration: const Duration(seconds: 4),
+        ),
+      );
+      return;
+    }
+    Navigator.of(context).pop(result);
   }
 
   Widget _buildError() {
-    return Center(
+    return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.all(32),
+        padding: const EdgeInsets.all(28),
         child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
+          children: <Widget>[
+            Align(
+              alignment: Alignment.centerLeft,
+              child: ScannerGlassButton(
+                icon: Icons.close_rounded,
+                onTap: () => Navigator.of(context).pop(),
+              ),
+            ),
+            const Spacer(),
             Container(
-              width: 80,
-              height: 80,
+              width: 72,
+              height: 72,
               decoration: BoxDecoration(
-                color: const Color(0xFFFF3B30).withValues(alpha: 0.15),
+                color: AppTheme.danger.withValues(alpha: 0.16),
                 shape: BoxShape.circle,
               ),
               child: const Icon(
                 Icons.close_rounded,
-                color: Color(0xFFFF3B30),
-                size: 44,
+                color: AppTheme.danger,
+                size: 38,
               ),
             ),
-            const SizedBox(height: 24),
-            const Text(
-              'Scan Failed',
-              style: TextStyle(
+            const SizedBox(height: 22),
+            Text(
+              'Could not read card',
+              style: AppFonts.ui(
                 color: Colors.white,
-                fontSize: 24,
-                fontWeight: FontWeight.w800,
+                fontSize: 22,
+                fontWeight: FontWeight.w700,
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             Text(
               _errorMessage,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: Colors.white60,
+              style: AppFonts.ui(
+                color: Colors.white.withValues(alpha: 0.62),
                 fontSize: 15,
-                height: 1.5,
+                height: 1.45,
               ),
             ),
-            const SizedBox(height: 32),
-            ScannerOutlineButton(label: 'Try Again', onTap: _retake),
+            const SizedBox(height: 28),
+            ScannerOutlineButton(
+              label: 'Try again',
+              primary: true,
+              onTap: _retake,
+            ),
             const SizedBox(height: 12),
             ScannerOutlineButton(
-              label: 'Enter Manually',
+              label: 'Enter manually',
               onTap: () => Navigator.of(context).pop(),
             ),
+            const Spacer(),
           ],
         ),
       ),
@@ -610,91 +694,58 @@ class _IdScannerScreenState extends State<IdScannerScreen>
   }
 
   Widget _buildPermissionDenied() {
-    return Center(
+    return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.all(32),
+        padding: const EdgeInsets.all(28),
         child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(
-              Icons.camera_alt_outlined,
-              color: Colors.white54,
-              size: 64,
-            ),
-            const SizedBox(height: 24),
-            const Text(
-              'Camera Permission Required',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 22,
-                fontWeight: FontWeight.w800,
+          children: <Widget>[
+            Align(
+              alignment: Alignment.centerLeft,
+              child: ScannerGlassButton(
+                icon: Icons.close_rounded,
+                onTap: () => Navigator.of(context).pop(),
               ),
             ),
-            const SizedBox(height: 12),
-            const Text(
-              'Please grant camera access to scan your ID.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.white60, fontSize: 15),
+            const Spacer(),
+            Icon(
+              Icons.camera_alt_outlined,
+              color: Colors.white.withValues(alpha: 0.56),
+              size: 56,
             ),
-            const SizedBox(height: 32),
+            const SizedBox(height: 22),
+            Text(
+              'Camera access needed',
+              textAlign: TextAlign.center,
+              style: AppFonts.ui(
+                color: Colors.white,
+                fontSize: 22,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'Allow camera access to scan your ${_docLabel(widget.type)}.',
+              textAlign: TextAlign.center,
+              style: AppFonts.ui(
+                color: Colors.white.withValues(alpha: 0.62),
+                fontSize: 15,
+              ),
+            ),
+            const SizedBox(height: 28),
             ScannerOutlineButton(
-              label: 'Open Settings',
+              label: 'Open settings',
+              primary: true,
               onTap: openAppSettings,
             ),
             const SizedBox(height: 12),
             ScannerOutlineButton(
-              label: 'Enter Manually',
+              label: 'Enter manually',
               onTap: () => Navigator.of(context).pop(),
             ),
+            const Spacer(),
           ],
         ),
       ),
     );
   }
-}
-
-// ── Overlay: landscape credit-card aspect ratio ───────────────────────────────
-
-class _CardOverlayPainter extends CustomPainter {
-  const _CardOverlayPainter({required this.locked});
-
-  /// Turns the outline green once the frames agree.
-  final bool locked;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    const hPad = 24.0;
-    final frameW = size.width - hPad * 2;
-    // Credit-card ratio 85.6 × 54 mm ≈ 1.586
-    final frameH = frameW / 1.586;
-    final frameTop = (size.height - frameH) / 2;
-    final frame = RRect.fromRectAndRadius(
-      Rect.fromLTWH(hPad, frameTop, frameW, frameH),
-      const Radius.circular(16),
-    );
-
-    final scrim = Paint()..color = Colors.black.withValues(alpha: 0.60);
-    canvas.drawPath(
-      Path()
-        ..addRect(Rect.fromLTWH(0, 0, size.width, size.height))
-        ..addRRect(frame)
-        ..fillType = PathFillType.evenOdd,
-      scrim,
-    );
-
-    // Simple minimal border — just the rounded rectangle
-    canvas.drawRRect(
-      frame,
-      Paint()
-        ..color = locked
-            ? const Color(0xFF4ADE80)
-            : Colors.white.withValues(alpha: 0.75)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.5,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_CardOverlayPainter old) => old.locked != locked;
 }

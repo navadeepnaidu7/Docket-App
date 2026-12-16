@@ -7,9 +7,16 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Optional side-by-side preview install (pass `-PpreviewSuffix=.scanpreview`)
+// so standalone preview entrypoints install beside a signed Docket wallet
+// without colliding with its package ID or signing key.
+val previewSuffix = (project.findProperty("previewSuffix") as String?)
+    ?.trim()
+    ?.takeIf { it.isNotEmpty() }
+
 // Firebase config is per-developer and untracked. Without it the build still
 // works and push registration reports itself unavailable at runtime.
-if (file("google-services.json").exists()) {
+if (previewSuffix == null && file("google-services.json").exists()) {
     apply(plugin = "com.google.gms.google-services")
 }
 
@@ -51,6 +58,9 @@ android {
         // Permanent once published: Google OAuth and Firebase clients are registered
         // against this ID plus the signing certificate fingerprint.
         applicationId = "com.navadeep.docket"
+        if (previewSuffix != null) {
+            applicationIdSuffix = previewSuffix
+        }
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = 26

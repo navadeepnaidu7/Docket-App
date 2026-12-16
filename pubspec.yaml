@@ -117,6 +117,8 @@ dev_dependencies:
 flutter:
   shaders:
     - assets/shaders/docket_sky.frag
+    - assets/shaders/document_scan_beam.frag
+    - assets/shaders/portal_morph_transition.frag
 
   # The following line ensures that the Material Icons font is
   # included with your application, so that you can use the icons in
@@ -160,6 +162,8 @@ flutter:
     - assets/fonts/Geist-OFL.txt
     - assets/fonts/InstrumentSerif-OFL.txt
     - assets/branding/docket_icon.png
+    # Handmade paper-sky onboarding layers; sources in tool/design_src/onboarding/paper/.
+    - assets/onboarding/paper/
     - assets/branding/docket_mark.svg
     - assets/passes/bookmyshow.svg
     - assets/passes/bookmyshow-logo-vector.svg

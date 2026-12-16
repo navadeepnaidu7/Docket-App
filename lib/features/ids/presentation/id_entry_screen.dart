@@ -26,6 +26,7 @@ import '../application/id_media_service.dart';
 import '../../../core/validation/document_validators.dart';
 import '../domain/id_attachment.dart';
 import 'id_image_editor.dart';
+import 'id_import_morph_screen.dart';
 import 'id_document_ui.dart';
 import 'id_document_screen.dart';
 import '../domain/attachment_limits.dart';
@@ -262,16 +263,31 @@ class _IdEntryScreenState extends ConsumerState<IdEntryScreen> {
             throw const FormatException('This PDF has no pages.');
           }
           final text = (await pdf.pages.first.loadText())?.fullText ?? '';
-          result = IdScannerService.extractText(text, widget.type);
-          if (result == null || result.documentNumber.isEmpty) {
-            final working = await _session.workingImage(
-              await rasterIdPage(pdf.pages.first),
-            );
-            result = await IdScannerService.processImage(
-              working.path,
-              widget.type,
-            );
-          }
+          final textResult = IdScannerService.extractText(text, widget.type);
+          final pageBytes = await rasterIdPage(pdf.pages.first);
+          if (!mounted) return;
+          result = await Navigator.of(context).push<IdScanResult?>(
+            PageRouteBuilder<IdScanResult?>(
+              pageBuilder: (_, _, _) => IdImportMorphScreen(
+                type: widget.type,
+                imageBytes: pageBytes,
+                extract: (Size imageSize) async {
+                  if (textResult != null &&
+                      textResult.documentNumber.isNotEmpty) {
+                    return IdScanExtraction(result: textResult);
+                  }
+                  final working = await _session.workingImage(pageBytes);
+                  return IdScannerService.processImageWithHighlights(
+                    working.path,
+                    widget.type,
+                    imageSize: imageSize,
+                  );
+                },
+              ),
+              transitionsBuilder: (_, animation, _, child) =>
+                  FadeTransition(opacity: animation, child: child),
+            ),
+          );
         } finally {
           await pdf.dispose();
         }
@@ -281,9 +297,25 @@ class _IdEntryScreenState extends ConsumerState<IdEntryScreen> {
         final edited = await Navigator.of(context).push<Uint8List>(
           MaterialPageRoute(builder: (_) => IdImageEditor(bytes: bytes)),
         );
-        if (edited == null) return;
-        final working = await _session.workingImage(edited);
-        result = await IdScannerService.processImage(working.path, widget.type);
+        if (edited == null || !mounted) return;
+        result = await Navigator.of(context).push<IdScanResult?>(
+          PageRouteBuilder<IdScanResult?>(
+            pageBuilder: (_, _, _) => IdImportMorphScreen(
+              type: widget.type,
+              imageBytes: edited,
+              extract: (Size imageSize) async {
+                final working = await _session.workingImage(edited);
+                return IdScannerService.processImageWithHighlights(
+                  working.path,
+                  widget.type,
+                  imageSize: imageSize,
+                );
+              },
+            ),
+            transitionsBuilder: (_, animation, _, child) =>
+                FadeTransition(opacity: animation, child: child),
+          ),
+        );
       }
       if (!mounted) return;
       if (result != null) {

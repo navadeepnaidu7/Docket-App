@@ -36,3 +36,20 @@ headline, almost no icons):
 pass faces (train/bus/movie) and the bottom navigation bar. The refresh is about
 the UI elements around them — colour, type, buttons, sheets, lists, empty states. Onboarding and entry flows
 inherit the token changes but get no layout work yet.
+
+## Onboarding: paper sky
+
+Status: implemented (Dec 2026), replacing the `fuse/` flow in `OnboardingScreen`. The `fuse/`
+widgets remain in source, unused, until the owner signs off on removing them.
+
+- Art direction is a handmade torn-watercolour-paper diorama, chosen by the owner over flat
+  or 3D illustration. Layers were generated separately (Nano Banana 3 through Magnific, one
+  style anchor), cut out, and given baked soft shadows. Sources and a preview recording are in
+  `tool/design_src/onboarding/paper/`; app assets are `assets/onboarding/paper/*.webp`.
+- Flow: the app icon floods into the sky, the layers fold up like a pop-up book, then five
+  scenes (welcome, local security, trips, passport chip, sign in). A `PageView` drives a
+  continuous camera, so swiping scrubs every layer at its own depth. Scene objects rise from
+  the clouds on arrival; the lock drops and swings, and the chip rings pulse after each tap.
+- Sign in calls `AuthController.signInWithGoogle`; "Not now" finishes onboarding signed out.
+- Reduce motion skips the intro and freezes ambient drift. Preview without the wallet:
+  `flutter run -t lib/main_onboarding_preview.dart`.
