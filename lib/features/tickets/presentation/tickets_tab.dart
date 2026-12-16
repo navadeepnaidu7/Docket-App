@@ -15,6 +15,7 @@ import '../application/pass_ingest_controller.dart';
 import '../application/pass_list_provider.dart';
 import '../domain/pass_catalog.dart';
 import 'add/add_pass_flow.dart';
+import 'add/pass_ingest_morph_overlay.dart';
 import 'add/pass_ingest_outcome.dart';
 import 'add/pass_ingest_particle_card.dart';
 import 'pass_remove_flow.dart';
@@ -26,9 +27,17 @@ import 'wallet_ticket_card.dart';
 import '../../../shared/widgets/wallet_empty_state.dart';
 
 class TicketsTab extends ConsumerStatefulWidget {
-  const TicketsTab({super.key, required this.isActive});
+  const TicketsTab({
+    super.key,
+    required this.isActive,
+    this.handleFileMorphExternally = false,
+  });
 
   final bool isActive;
+
+  /// True when the parent dashboard hosts [PassIngestMorphOverlay] full-bleed
+  /// above the bottom navigation bar.
+  final bool handleFileMorphExternally;
 
   @override
   ConsumerState<TicketsTab> createState() => _TicketsTabState();
@@ -216,15 +225,26 @@ class _TicketsTabState extends ConsumerState<TicketsTab> {
                         .dismiss(),
                   ),
                 )
-              else if (!ingestState.isIdle)
+              else if (!ingestState.isIdle &&
+                  !(widget.handleFileMorphExternally &&
+                      passIngestUsesFileMorph(ingestState)))
                 Positioned.fill(
-                  child: PassIngestParticleCard(
-                    state: ingestState,
-                    isActive: widget.isActive,
-                    onFinished: () => ref
-                        .read(passIngestControllerProvider.notifier)
-                        .finishSuccess(),
-                  ),
+                  child: passIngestUsesFileMorph(ingestState)
+                      ? PassIngestMorphOverlay(
+                          state: ingestState,
+                          isActive: widget.isActive,
+                          artworkBlend: ref.watch(movieArtworkBlendProvider),
+                          onFinished: () => ref
+                              .read(passIngestControllerProvider.notifier)
+                              .finishSuccess(),
+                        )
+                      : PassIngestParticleCard(
+                          state: ingestState,
+                          isActive: widget.isActive,
+                          onFinished: () => ref
+                              .read(passIngestControllerProvider.notifier)
+                              .finishSuccess(),
+                        ),
                 ),
             ],
           ),

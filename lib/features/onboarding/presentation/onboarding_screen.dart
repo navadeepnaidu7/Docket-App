@@ -1,13 +1,23 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../auth/application/auth_session_provider.dart';
+import '../../auth/application/google_auth_gateway.dart';
 import '../../dashboard/presentation/dashboard_screen.dart';
-import 'fuse/onboarding_flow.dart';
+import 'paper/paper_onboarding.dart';
 
-class OnboardingScreen extends StatelessWidget {
+class OnboardingScreen extends ConsumerStatefulWidget {
   const OnboardingScreen({super.key});
 
-  Future<void> _completeOnboarding(BuildContext context) async {
+  @override
+  ConsumerState<OnboardingScreen> createState() => _OnboardingScreenState();
+}
+
+class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
+  bool _signingIn = false;
+
+  Future<void> _completeOnboarding() async {
     final SharedPreferences prefs = await SharedPreferences.getInstance();
     await prefs.setBool('has_seen_onboarding', true);
     // First successful onboarding stamps the wallet "Joined" date.
@@ -18,7 +28,7 @@ class OnboardingScreen extends StatelessWidget {
       );
     }
 
-    if (!context.mounted) return;
+    if (!mounted) return;
 
     Navigator.of(context).pushReplacement(
       PageRouteBuilder<void>(
@@ -38,10 +48,45 @@ class OnboardingScreen extends StatelessWidget {
     );
   }
 
+  Future<void> _signIn() async {
+    if (_signingIn) return;
+    _signingIn = true;
+    try {
+      final bool signedIn =
+          await ref.read(authControllerProvider.notifier).signInWithGoogle();
+      if (signedIn) await _completeOnboarding();
+    } on GoogleAuthFailure catch (e) {
+      if (mounted) await _showAuthError(e.message);
+    } catch (_) {
+      if (mounted) await _showAuthError('Could not sign in. Try again.');
+    } finally {
+      _signingIn = false;
+    }
+  }
+
+  Future<void> _showAuthError(String message) {
+    return showDialog<void>(
+      context: context,
+      builder: (BuildContext dialogContext) {
+        return AlertDialog(
+          title: const Text('Could not sign in'),
+          content: Text(message),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Got it'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    return OnboardingFlow(
-      onComplete: () => _completeOnboarding(context),
+    return PaperOnboarding(
+      onSignIn: _signIn,
+      onSkipSignIn: _completeOnboarding,
     );
   }
 }

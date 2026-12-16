@@ -39,6 +39,7 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         passRepositoryProvider.overrideWithValue(RemotePassRepository(api)),
+        passOfflineScopeProvider.overrideWithValue(null),
       ],
     );
     addTearDown(container.dispose);
@@ -61,6 +62,7 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         passRepositoryProvider.overrideWithValue(RemotePassRepository(api)),
+        passOfflineScopeProvider.overrideWithValue(null),
       ],
     );
     await container.read(passListProvider.future);

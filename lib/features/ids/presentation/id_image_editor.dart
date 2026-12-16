@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:image/image.dart' as img;
 
 import '../../../core/theme/app_theme.dart';
+import '../../../shared/widgets/scanner/scanner_chrome.dart';
 import '../application/id_media_service.dart';
 import 'id_document_ui.dart';
 
@@ -99,34 +100,60 @@ class _IdImageEditorState extends State<IdImageEditor> {
   Widget build(BuildContext context) => PopScope(
     canPop: !_busy,
     child: Scaffold(
-      appBar: AppBar(
-        title: const Text('Adjust scan'),
-        actions: [
-          IconButton(
-            tooltip: 'Rotate image',
-            onPressed: _busy ? null : _rotate,
-            icon: const Icon(CupertinoIcons.rotate_right),
-          ),
-        ],
-      ),
+      backgroundColor: const Color(0xFF070709),
       body: SafeArea(
         child: Column(
           children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(24, 8, 24, 12),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
+              child: Row(
+                children: [
+                  ScannerGlassButton(
+                    icon: Icons.close_rounded,
+                    onTap: () {
+                      if (!_busy) Navigator.of(context).pop();
+                    },
+                  ),
+                  Expanded(
+                    child: Center(
+                      child: Text(
+                        'Align document',
+                        style: AppFonts.ui(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
+                  ScannerGlassButton(
+                    icon: CupertinoIcons.rotate_right,
+                    onTap: _busy ? () {} : _rotate,
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 14, 24, 6),
               child: Text(
-                'Drag the four corners to the document edges. Your original stays unchanged.',
+                'Drag the corners to align the document edges.',
                 textAlign: TextAlign.center,
+                style: AppFonts.ui(
+                  fontSize: 13.5,
+                  color: Colors.white.withValues(alpha: 0.62),
+                ),
               ),
             ),
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.all(40),
+                padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 20),
                 child: FutureBuilder<double>(
                   future: _ratio,
                   builder: (context, snapshot) {
                     if (!snapshot.hasData) {
-                      return const Center(child: CupertinoActivityIndicator());
+                      return const Center(
+                        child: CupertinoActivityIndicator(color: Colors.white),
+                      );
                     }
                     return Center(
                       child: AspectRatio(
@@ -171,15 +198,15 @@ class _IdImageEditorState extends State<IdImageEditor> {
                               if (_valid(next)) setState(() => _corners = next);
                             },
                             onPanEnd: (_) => _dragging = null,
-                            child: CustomPaint(
-                              foregroundPainter: _CropGuide(
-                                _corners,
-                                AppTheme.accentOf(Theme.of(context).brightness),
-                              ),
-                              child: Image.memory(
-                                _bytes,
-                                fit: BoxFit.fill,
-                                gaplessPlayback: true,
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(14),
+                              child: CustomPaint(
+                                foregroundPainter: _CropGuide(_corners),
+                                child: Image.memory(
+                                  _bytes,
+                                  fit: BoxFit.fill,
+                                  gaplessPlayback: true,
+                                ),
                               ),
                             ),
                           ),
@@ -195,22 +222,42 @@ class _IdImageEditorState extends State<IdImageEditor> {
               builder: (context, snapshot) => Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 24,
-                  vertical: 8,
+                  vertical: 6,
                 ),
                 child: Text(
                   snapshot.data ?? 'Checking readability…',
                   textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.bodySmall,
+                  style: AppFonts.ui(
+                    fontSize: 13,
+                    color: Colors.white.withValues(alpha: 0.56),
+                  ),
                 ),
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(24, 8, 24, 20),
-              child: SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: _busy ? null : _use,
-                  child: Text(_busy ? 'Preparing…' : 'Use for scanning'),
+              padding: const EdgeInsets.fromLTRB(20, 10, 20, 18),
+              child: GestureDetector(
+                onTap: _busy ? null : _use,
+                child: Container(
+                  width: double.infinity,
+                  height: AppTheme.controlHeight,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: _busy
+                        ? Colors.white.withValues(alpha: 0.16)
+                        : Colors.white,
+                    borderRadius: BorderRadius.circular(AppTheme.radiusButton),
+                  ),
+                  child: Text(
+                    _busy ? 'Preparing…' : 'Confirm & scan',
+                    style: AppFonts.ui(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: _busy
+                          ? Colors.white.withValues(alpha: 0.54)
+                          : const Color(0xFF111113),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -225,34 +272,29 @@ Uint8List _rotateImage(Uint8List bytes) =>
     img.encodePng(img.copyRotate(img.decodeImage(bytes)!, angle: 90));
 
 class _CropGuide extends CustomPainter {
-  _CropGuide(this.corners, this.color);
+  _CropGuide(this.corners);
   final List<Offset> corners;
-  final Color color;
   @override
   void paint(Canvas canvas, Size size) {
     final points = corners
         .map((p) => Offset(p.dx * size.width, p.dy * size.height))
         .toList();
-    final outline = Path()..addPolygon(points, true);
     final scrim = Path()
       ..fillType = PathFillType.evenOdd
       ..addRect(Offset.zero & size)
       ..addPolygon(points, true);
-    canvas.drawPath(scrim, Paint()..color = const Color(0x66000000));
-    canvas.drawPath(
-      outline,
-      Paint()
-        ..color = color
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2,
-    );
+    // Dark borderless scrim outside the selected quad — no harsh colored box.
+    canvas.drawPath(scrim, Paint()..color = const Color(0xAA000000));
     for (final point in points) {
-      canvas.drawCircle(point, 10, Paint()..color = color);
-      canvas.drawCircle(point, 4, Paint()..color = Colors.white);
+      canvas.drawCircle(
+        point,
+        11,
+        Paint()..color = Colors.black.withValues(alpha: 0.45),
+      );
+      canvas.drawCircle(point, 6.5, Paint()..color = Colors.white);
     }
   }
 
   @override
-  bool shouldRepaint(_CropGuide old) =>
-      old.corners != corners || old.color != color;
+  bool shouldRepaint(_CropGuide old) => old.corners != corners;
 }

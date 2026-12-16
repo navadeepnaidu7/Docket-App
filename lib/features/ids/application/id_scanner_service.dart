@@ -19,6 +19,18 @@ class IdFrameReading {
   final String qrCodeData;
 }
 
+/// Extracted ID fields paired with normalized `0..1` OCR highlight rects for
+/// the cinematic scan sweep.
+class IdScanExtraction {
+  const IdScanExtraction({
+    required this.result,
+    this.highlightBoxes = const <Rect>[],
+  });
+
+  final IdScanResult? result;
+  final List<Rect> highlightBoxes;
+}
+
 /// ML Kit OCR for the ID cards.
 ///
 /// **Ownership contract:** the two detectors below are `static final` — one
@@ -46,18 +58,33 @@ class IdScannerService {
     String imagePath,
     IdDocumentType type,
   ) async {
+    final extraction = await processImageWithHighlights(imagePath, type);
+    return extraction.result;
+  }
+
+  /// Processes [imagePath] and maps matched OCR lines into normalized `0..1`
+  /// bounding rects when [imageSize] is supplied.
+  static Future<IdScanExtraction> processImageWithHighlights(
+    String imagePath,
+    IdDocumentType type, {
+    Size? imageSize,
+  }) async {
     try {
       final input = InputImage.fromFilePath(imagePath);
       final recognized = await _recognizer.processImage(input);
       final qrData = await _readQr(input);
-      final result = finish(
+      final parsed = finish(
         parseIdText(recognized.text, type),
         qrData,
       ).copyWith(capturedImagePath: imagePath);
-      return result.isEmpty ? null : result;
+      final result = parsed.isEmpty ? null : parsed;
+      final boxes = (result != null && imageSize != null && !imageSize.isEmpty)
+          ? _extractHighlightBoxes(recognized, result, imageSize)
+          : const <Rect>[];
+      return IdScanExtraction(result: result, highlightBoxes: boxes);
     } catch (e) {
       debugPrint('[IdScannerService] Text recognition unavailable.');
-      return null;
+      return const IdScanExtraction(result: null);
     }
   }
 
@@ -107,6 +134,56 @@ class IdScannerService {
     final result = parseIdText(text, type);
     return result.isEmpty ? null : result;
   }
+
+  static List<Rect> _extractHighlightBoxes(
+    RecognizedText recognized,
+    IdScanResult result,
+    Size imageSize,
+  ) {
+    final targets = <String>[
+      result.documentNumber,
+      result.holderName,
+      result.dateOfBirth,
+      result.fatherName,
+      result.gender,
+    ]
+        .map(_normToken)
+        .where((String s) => s.length >= 3)
+        .toList(growable: false);
+
+    if (targets.isEmpty) return const <Rect>[];
+
+    final boxes = <Rect>[];
+    final seenTargets = <int>{};
+    for (final block in recognized.blocks) {
+      for (final line in block.lines) {
+        if (boxes.length >= 6) break;
+        final normLine = _normToken(line.text);
+        if (normLine.isEmpty) continue;
+        for (int i = 0; i < targets.length; i++) {
+          if (seenTargets.contains(i)) continue;
+          final String target = targets[i];
+          if (normLine.contains(target) ||
+              (target.length >= 6 && normLine.length >= 5 && target.contains(normLine))) {
+            seenTargets.add(i);
+            final Rect r = line.boundingBox;
+            final double padX = imageSize.width * 0.012;
+            final double padY = imageSize.height * 0.012;
+            final double left = ((r.left - padX) / imageSize.width).clamp(0.01, 0.98);
+            final double top = ((r.top - padY) / imageSize.height).clamp(0.01, 0.98);
+            final double right = ((r.right + padX) / imageSize.width).clamp(left + 0.02, 0.99);
+            final double bottom = ((r.bottom + padY) / imageSize.height).clamp(top + 0.02, 0.99);
+            boxes.add(Rect.fromLTRB(left, top, right, bottom));
+            break;
+          }
+        }
+      }
+    }
+    return boxes;
+  }
+
+  static String _normToken(String raw) =>
+      raw.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
 
   /// Deliberately does nothing. See the ownership note on [IdScannerService].
   ///

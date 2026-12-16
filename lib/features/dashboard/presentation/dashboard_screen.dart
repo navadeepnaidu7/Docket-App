@@ -23,12 +23,15 @@ import '../../ids/presentation/id_entry_screen.dart';
 import '../../passport/application/passport_list_provider.dart';
 import '../../passport/domain/passport_profile.dart';
 import '../../passport/presentation/passport_prompt_screen.dart';
+import '../../tickets/application/movie_artwork_blend_provider.dart';
 import '../../tickets/application/pass_ingest_controller.dart';
 import '../../tickets/application/pass_share_service.dart';
 import '../../tickets/application/pass_list_provider.dart';
 import '../../tickets/presentation/add/add_pass_flow.dart';
+import '../../tickets/presentation/add/pass_ingest_morph_overlay.dart';
 import '../../tickets/presentation/history/passes_archive_screen.dart';
 import '../../tickets/presentation/tickets_tab.dart';
+import '../../../shared/widgets/scan_morph/scan_morph_shaders.dart';
 
 import '../../../core/wallet/wallet_backdrop_tilt.dart';
 import '../../../core/wallet/wallet_filter.dart';
@@ -265,6 +268,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
     try {
       await PassportCoverArt.warmUp();
       if (mounted) await TravelWeatherGlance.warmUp();
+      if (mounted) await ScanMorphShaders.warmUp();
     } catch (_) {
       // A failed prefetch must not turn a successful launch into an async error.
       // The actual screen can retry loading the asset when it is opened.
@@ -809,7 +813,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                                   backdropTilt: _backdropTilt,
                                 ),
                                 passes: _passesTabMounted
-                                    ? TicketsTab(isActive: _tabCtrl.index == 1)
+                                    ? TicketsTab(
+                                        isActive: _tabCtrl.index == 1,
+                                        handleFileMorphExternally: true,
+                                      )
                                     : const SizedBox.expand(),
                               ),
                             );
@@ -943,6 +950,17 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                 ),
               ),
             ),
+            if (passIngestUsesFileMorph(passIngest))
+              Positioned.fill(
+                child: PassIngestMorphOverlay(
+                  state: passIngest,
+                  isActive: _tabCtrl.index == 1,
+                  artworkBlend: ref.watch(movieArtworkBlendProvider),
+                  onFinished: () => ref
+                      .read(passIngestControllerProvider.notifier)
+                      .finishSuccess(),
+                ),
+              ),
           ],
         ),
       ),

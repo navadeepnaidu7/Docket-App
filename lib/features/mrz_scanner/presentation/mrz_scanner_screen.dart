@@ -1,17 +1,22 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../../../core/haptics/haptic_service.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../shared/widgets/scan_morph/scan_morph_shaders.dart';
+import '../../../shared/widgets/scan_morph/scan_morph_stage.dart';
 import '../../../shared/widgets/scanner/scanner_chrome.dart';
 import '../application/mrz_scanner_service.dart';
 import '../domain/mrz_result.dart';
 
 /// The screen returns a raw [MrzResult]; confirming it is the flow's job,
 /// so there is no review state here any more.
-enum _ScanState { permission, scanning, processing, error }
+enum _ScanState { permission, scanning, processing, morphing, error }
 
 class MrzScannerScreen extends StatefulWidget {
   const MrzScannerScreen({super.key});
@@ -34,11 +39,16 @@ class _MrzScannerScreenState extends State<MrzScannerScreen>
   _ScanState _state = _ScanState.scanning;
   String? _capturedImagePath;
   String _errorMessage = '';
+  final ScanMorphController _morphController = ScanMorphController();
+  ui.Image? _capturedImage;
+  double _capturedAspect = 1.42;
+  MrzResult? _verifiedResult;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    unawaited(ScanMorphShaders.warmUp());
 
     _requestPermissionAndInit();
   }
@@ -48,6 +58,8 @@ class _MrzScannerScreenState extends State<MrzScannerScreen>
     WidgetsBinding.instance.removeObserver(this);
     _stopAutoScan();
     _controller?.dispose();
+    _capturedImage?.dispose();
+    _morphController.dispose();
     // MrzScannerService owns an app-lifetime recogniser; nothing to close.
     super.dispose();
   }
@@ -156,16 +168,30 @@ class _MrzScannerScreenState extends State<MrzScannerScreen>
       final result = await MrzScannerService.processImage(xFile.path);
       if (!mounted) return;
       if (result != null) {
-        // Return the raw result and let the flow confirm it field by field.
-        // The preview state below is no longer reachable: it was a second
-        // review of the same values, in a hardcoded light-mode layout that
-        // rendered a black title on a black scaffold, and the flow re-asked
-        // everything anyway. Removed wholesale in the cleanup stage.
         _stopAutoScan();
         HapticService.success();
-        Navigator.of(context).pop(
-          result.copyWith(capturedImagePath: _capturedImagePath ?? ''),
+        final MrzResult resolved = result.copyWith(
+          capturedImagePath: _capturedImagePath ?? '',
         );
+        if (MediaQuery.disableAnimationsOf(context)) {
+          Navigator.of(context).pop(resolved);
+          return;
+        }
+        try {
+          final bytes = await File(xFile.path).readAsBytes();
+          final ui.Image decoded = await decodeImageFromList(bytes);
+          if (!mounted) {
+            decoded.dispose();
+            return;
+          }
+          _capturedImage?.dispose();
+          _capturedImage = decoded;
+          _capturedAspect = (decoded.width / decoded.height).clamp(0.65, 1.85);
+          _verifiedResult = resolved;
+          setState(() => _state = _ScanState.morphing);
+        } catch (_) {
+          if (mounted) Navigator.of(context).pop(resolved);
+        }
       } else if (auto) {
         _attempts++;
         // Give up guiding silently after a while and say something.
@@ -216,7 +242,75 @@ class _MrzScannerScreenState extends State<MrzScannerScreen>
         _ScanState.permission => _buildPermissionDenied(),
         _ScanState.scanning => _buildScanning(),
         _ScanState.processing => _buildProcessing(),
+        _ScanState.morphing => _buildMorphing(context),
         _ScanState.error => _buildError(),
+      },
+    );
+  }
+
+  Widget _buildMorphing(BuildContext context) {
+    final ui.Image? image = _capturedImage;
+    final MrzResult? result = _verifiedResult;
+    if (image == null || result == null) {
+      return const ColoredBox(color: Colors.black);
+    }
+    final Brightness b = Theme.of(context).brightness;
+    final Color bg = AppTheme.background(b);
+    final Color ink = AppTheme.ink(b);
+    final Color muted = ink.withValues(alpha: 0.56);
+
+    return ScanMorphStage(
+      controller: _morphController,
+      startImmediately: true,
+      sourceImage: image,
+      documentAspectRatio: _capturedAspect,
+      documentWidthFactor: _capturedAspect >= 1.1 ? 0.88 : 0.72,
+      documentCornerRadius: 14,
+      highlightBoxes: const <Rect>[Rect.fromLTRB(0.05, 0.74, 0.95, 0.92)],
+      scanningStatusText: 'Securing passport details…',
+      destinationBrightness: b,
+      sourceDocument: RawImage(image: image, fit: BoxFit.cover),
+      onSettled: () {
+        if (mounted) Navigator.of(context).pop(result);
+      },
+      destinationBuilder: (BuildContext context, double _) {
+        return ColoredBox(
+          color: bg,
+          child: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Container(
+                  width: 56,
+                  height: 56,
+                  decoration: BoxDecoration(
+                    color: AppTheme.success.withValues(alpha: 0.14),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.check_rounded,
+                    color: AppTheme.success,
+                    size: 28,
+                  ),
+                ),
+                const SizedBox(height: 18),
+                Text(
+                  'Passport details read',
+                  style: AppFonts.ui(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                    color: ink,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Opening confirmation…',
+                  style: AppFonts.ui(fontSize: 14, color: muted),
+                ),
+              ],
+            ),
+          ),
+        );
       },
     );
   }
@@ -226,65 +320,57 @@ class _MrzScannerScreenState extends State<MrzScannerScreen>
   Widget _buildScanning() {
     if (_controller == null || !_controller!.value.isInitialized) {
       return const Center(
-        child: CircularProgressIndicator(color: Colors.white),
+        child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
       );
     }
     return Stack(
       fit: StackFit.expand,
-      children: [
+      children: <Widget>[
         CameraPreview(_controller!),
-        // Scrim overlay with cutout drawn via CustomPaint
-        CustomPaint(painter: const _ScanOverlayPainter()),
-        // Top back button
-        SafeArea(
-          child: Align(
-            alignment: Alignment.topLeft,
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: ScannerGlassButton(
-                icon: Icons.arrow_back_rounded,
-                onTap: () => Navigator.of(context).pop(),
-              ),
-            ),
+        const CustomPaint(
+          painter: ScannerAlignmentScrim(aspectRatio: 1.42),
+        ),
+        Align(
+          alignment: Alignment.topCenter,
+          child: ScannerTopBar(
+            title: 'Scan passport',
+            onBack: () => Navigator.of(context).pop(),
           ),
         ),
-        // Hint + shutter at bottom
         Align(
           alignment: Alignment.bottomCenter,
           child: SafeArea(
+            top: false,
             child: Padding(
-              padding: const EdgeInsets.only(bottom: 40),
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 38),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.black54,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: const Text(
-                      'Hold the photo page inside the frame',
-                      style: TextStyle(color: Colors.white, fontSize: 14),
-                    ),
+                children: <Widget>[
+                  const ScannerStatusPill(
+                    text: 'Align the photo page inside the window',
                   ),
-                  const SizedBox(height: 20),
-                  // No shutter: the scan runs itself.
-                  const SizedBox(
-                    width: 22,
-                    height: 22,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white70,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  const Text(
-                    'Looking for the code strip',
-                    style: TextStyle(color: Colors.white70, fontSize: 13),
+                  const SizedBox(height: 18),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white70,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        'Looking for the MRZ strip…',
+                        style: AppFonts.ui(
+                          color: Colors.white.withValues(alpha: 0.72),
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -418,41 +504,4 @@ class _MrzScannerScreenState extends State<MrzScannerScreen>
       ),
     );
   }
-}
-
-// ── Overlay Painter ────────────────────────────────────────────────────────────
-
-class _ScanOverlayPainter extends CustomPainter {
-  const _ScanOverlayPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    const hPad = 24.0;
-    final frameW = size.width - hPad * 2;
-    // Passport aspect ratio ≈ 1.42:1
-    final frameH = frameW / 1.42;
-    final frameTop = (size.height - frameH) / 2;
-    final frame = RRect.fromRectAndRadius(
-      Rect.fromLTWH(hPad, frameTop, frameW, frameH),
-      const Radius.circular(16),
-    );
-
-    // Scrim
-    final scrim = Paint()..color = Colors.black.withValues(alpha: 0.60);
-    final scrimPath = Path()
-      ..addRect(Rect.fromLTWH(0, 0, size.width, size.height))
-      ..addRRect(frame)
-      ..fillType = PathFillType.evenOdd;
-    canvas.drawPath(scrimPath, scrim);
-
-    // Simple minimal border — just the rounded rectangle
-    final borderPaint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.75)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.5;
-    canvas.drawRRect(frame, borderPaint);
-  }
-
-  @override
-  bool shouldRepaint(_ScanOverlayPainter old) => false;
 }
