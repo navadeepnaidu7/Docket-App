@@ -4,6 +4,7 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:docket/features/onboarding/presentation/graphite/graphite_brands.dart';
 import 'package:docket/features/onboarding/presentation/graphite/graphite_onboarding.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -36,6 +37,7 @@ void main() {
         GoogleFonts.geist(fontWeight: w);
       }
       await GoogleFonts.pendingFonts();
+      await GraphiteBrand.precache();
       await (FontLoader('packages/cupertino_icons/CupertinoIcons')..addFont(
             rootBundle.load(
               'packages/cupertino_icons/assets/CupertinoIcons.ttf',
@@ -87,7 +89,7 @@ void main() {
       <int>[2, 4, 8, 14, 22, 26, 30, 42],
       <int>[2, 4, 10, 16, 22, 32, 40, 60],
       <int>[2, 4, 10, 18, 21, 28, 32, 46],
-      <int>[2, 4, 8, 13, 22, 37, 42, 66],
+      <int>[8, 13, 18, 20, 26, 37, 42, 66],
       <int>[2, 4, 10, 18, 26, 29, 34, 50],
     ];
     for (int page = 0; page < shots.length; page++) {

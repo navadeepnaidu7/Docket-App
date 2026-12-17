@@ -5,6 +5,7 @@ import 'package:flutter/cupertino.dart';
 
 import '../../../../core/theme/app_theme.dart';
 import 'docket_mark_geometry.dart';
+import 'graphite_brands.dart';
 
 /// The material set: near-black graphite with hairline edges, a sheen whose
 /// hue drifts as it catches the light, and solid white kept for the one thing
@@ -13,8 +14,6 @@ abstract final class Graphite {
   static const Color page = Color(0xFF000000);
   static const Color title = Color(0xFFFFFFFF);
   static const Color body = Color(0xFF98989D);
-  static const Color pill = Color(0xFF2A2A2A);
-  static const Color pillQuiet = Color(0xFF111111);
 
   static const Color bodyLo = Color(0xFF19181B);
   static const Color bodyHi = Color(0xFF2A292E);
@@ -170,8 +169,15 @@ class GraphitePen {
 
   // ── Light ────────────────────────────────────────────────────────────────
 
-  /// Two slow blobs of violet and amber, the only colour in the flow.
-  void glow(Offset c, double r, double time, double alpha) {
+  /// Two slow blobs, violet and amber unless a brand lends its colours.
+  void glow(
+    Offset c,
+    double r,
+    double time,
+    double alpha, {
+    Color first = Graphite.violet,
+    Color second = Graphite.amber,
+  }) {
     if (alpha <= 0.004) return;
     void blob(Color color, double phase, double a) {
       final Offset p =
@@ -196,8 +202,8 @@ class GraphitePen {
       );
     }
 
-    blob(Graphite.violet, 0, 0.5);
-    blob(Graphite.amber, math.pi, 0.34);
+    blob(first, 0, 0.5);
+    blob(second, math.pi, 0.34);
   }
 
   static Color _sheenHue(double light) {
@@ -212,7 +218,14 @@ class GraphitePen {
   }
 
   /// Horizontal metal band; [light] from -1 to 1 slides the highlight.
-  void _sheen(RRect r, double light) {
+  void _sheen(RRect r, double light, {Color? foil, double tint = 0}) {
+    Color metal(Color base, double shade) => foil == null
+        ? base
+        : Color.lerp(
+            base,
+            Color.lerp(foil, const Color(0xFF000000), shade),
+            tint,
+          )!;
     canvas.drawRRect(
       r,
       Paint()
@@ -220,9 +233,9 @@ class GraphitePen {
           begin: Alignment(-1 + light * 0.9, 0),
           end: Alignment(1 + light * 0.9, 0.2),
           colors: <Color>[
-            const Color(0xFF38373C),
-            _sheenHue(light),
-            const Color(0xFF414045),
+            metal(const Color(0xFF38373C), 0.42),
+            metal(_sheenHue(light), 0),
+            metal(const Color(0xFF414045), 0.3),
           ],
           stops: const <double>[0, 0.5, 1],
           tileMode: TileMode.mirror,
@@ -376,11 +389,21 @@ class GraphitePen {
     double depth = 5,
     double light = 0,
     Color? fill,
+    GraphiteBrand? brand,
+    double tint = 0,
   }) {
+    Color tinted(Color base, Color Function(GraphiteBrand) of) =>
+        brand == null ? base : Color.lerp(base, of(brand), tint)!;
+    final Color lo = tinted(Graphite.bodyLo, (GraphiteBrand b) => b.deep);
+    final Color hi = tinted(Graphite.bodyHi, (GraphiteBrand b) => b.body);
+    final Color side = tinted(
+      Graphite.side,
+      (GraphiteBrand b) => Color.lerp(b.deep, const Color(0xFF000000), 0.5)!,
+    );
     const int steps = 3;
     for (int i = steps; i > 0; i--) {
       at(pose.clone()..translateByDouble(0, 0, -depth * i / steps, 1), () {
-        canvas.drawPath(shape, Paint()..color = Graphite.side);
+        canvas.drawPath(shape, Paint()..color = side);
         if (i < steps) return;
         canvas.drawPath(
           shape,
@@ -400,11 +423,7 @@ class GraphitePen {
               : LinearGradient(
                   begin: Alignment(-1 + light, -0.5),
                   end: Alignment(1 + light, 0.5),
-                  colors: const <Color>[
-                    Graphite.bodyLo,
-                    Graphite.bodyHi,
-                    Graphite.bodyLo,
-                  ],
+                  colors: <Color>[lo, hi, lo],
                   tileMode: TileMode.mirror,
                 ).createShader(rect)
           ..color = fill ?? const Color(0xFF000000),
@@ -418,8 +437,11 @@ class GraphitePen {
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: <Color>[
-              Color.lerp(Graphite.edgeHi, _sheenHue(light), 0.5)!,
-              Graphite.edgeLo,
+              tinted(
+                Color.lerp(Graphite.edgeHi, _sheenHue(light), 0.5)!,
+                (GraphiteBrand b) => b.foil,
+              ),
+              tinted(Graphite.edgeLo, (GraphiteBrand b) => b.body),
             ],
           ).createShader(rect),
       );
@@ -439,7 +461,8 @@ class GraphitePen {
   static final Map<(GraphiteDoc, double, double), Path> _shapes =
       <(GraphiteDoc, double, double), Path>{};
 
-  /// One wallet item. [lit] from 0 to 1 turns its glyph solid white.
+  /// One wallet item. [lit] from 0 to 1 turns its glyph solid white, and
+  /// [tint] floods a ticket with its [brand].
   void doc(
     GraphiteDoc kind,
     Matrix4 pose, {
@@ -447,6 +470,8 @@ class GraphitePen {
     required double h,
     double light = 0,
     double lit = 0,
+    GraphiteBrand? brand,
+    double tint = 0,
   }) {
     final Rect r = Rect.fromCenter(center: Offset.zero, width: w, height: h);
     final bool ticket = kind.index >= GraphiteDoc.flight.index;
@@ -460,6 +485,8 @@ class GraphitePen {
       ), () => ticket ? _ticketPath(r, notch) : _rounded(r, 16)),
       r,
       light: light,
+      brand: brand,
+      tint: tint,
     );
     final Color mark = Color.lerp(Graphite.mark, const Color(0xFFFFFFFF), lit)!;
     at(pose, () {
@@ -474,7 +501,7 @@ class GraphitePen {
         case GraphiteDoc.train:
         case GraphiteDoc.film:
         case GraphiteDoc.bus:
-          _ticket(kind, r, notch, light, mark, lit);
+          _ticket(kind, r, notch, light, mark, lit, brand, tint);
       }
     });
   }
@@ -558,18 +585,59 @@ class GraphitePen {
     double light,
     Color mark,
     double lit,
+    GraphiteBrand? brand,
+    double tint,
   ) {
+    const Color white = Color(0xFFFFFFFF);
+    final double on = brand == null ? 0 : tint;
+    // Grey marks go muddy on colour, so they become a wash of white.
+    final Color strong = Color.lerp(
+      Graphite.mark,
+      const Color(0x8CFFFFFF),
+      on,
+    )!;
+    final Color quiet = Color.lerp(
+      Graphite.markQuiet,
+      const Color(0x47FFFFFF),
+      on,
+    )!;
+    mark = Color.lerp(mark, white, on)!;
     dots(
       <Offset>[
         for (double y = r.top + 18; y < r.bottom - 12; y += 8) Offset(notch, y),
       ],
       1.1,
-      Graphite.mark,
+      strong,
     );
-    glyph(kind.glyph, Offset(r.left + 38, r.top + 38), 34, mark);
+    final ui.Image? logo = brand?.image;
+    // One leaves before the other arrives, so they never read as a smudge.
+    final double plain = logo == null ? 1 : (1 - on * 2.4).clamp(0.0, 1.0);
+    final double named = ((on - 0.42) / 0.58).clamp(0.0, 1.0);
+    if (plain > 0) {
+      glyph(
+        kind.glyph,
+        Offset(r.left + 38, r.top + 38),
+        34,
+        mark.withValues(alpha: mark.a * plain),
+      );
+    }
+    if (logo != null && named > 0) {
+      canvas.drawImageRect(
+        logo,
+        Offset.zero & Size(logo.width.toDouble(), logo.height.toDouble()),
+        // High enough to read on a card that is mostly covered.
+        Offset(r.left + 22, r.top + 18) & brand!.mark,
+        Paint()
+          ..filterQuality = FilterQuality.medium
+          ..colorFilter = ColorFilter.mode(
+            white.withValues(alpha: named),
+            BlendMode.srcIn,
+          ),
+      );
+    }
     final double right = notch - 22;
-    bar(right - 62, r.top + 26, 62, 7, Graphite.mark);
-    bar(right - 40, r.top + 42, 40, 6, Graphite.markQuiet);
+    bar(right - 62, r.top + 26, 62, 7, strong);
+    bar(right - 40, r.top + 42, 40, 6, quiet);
     final double y = r.bottom - 34;
     if (kind == GraphiteDoc.film) {
       // Seats, yours picked out.
@@ -582,7 +650,7 @@ class GraphitePen {
               if (row != 1 || (i != 4 && i != 5)) seat(row, i),
         ],
         3.6,
-        Graphite.markQuiet,
+        quiet,
       );
       dots(<Offset>[seat(1, 4), seat(1, 5)], 3.6, mark);
     } else {
@@ -592,6 +660,7 @@ class GraphitePen {
         kind == GraphiteDoc.flight ? 22 : 0,
         lit * 0.5,
         mark,
+        quiet: quiet,
       );
     }
     // Stub.
@@ -601,6 +670,8 @@ class GraphitePen {
         const Radius.circular(6),
       ),
       light,
+      foil: brand?.foil,
+      tint: on,
     );
   }
 
@@ -613,6 +684,7 @@ class GraphitePen {
     Color on, {
     double r = 1.7,
     int n = 17,
+    Color quiet = Graphite.markQuiet,
   }) {
     Offset point(double f) =>
         Offset.lerp(a, b, f)! + Offset(0, -arc * math.sin(f * math.pi));
@@ -621,10 +693,10 @@ class GraphitePen {
     for (int i = 1; i < n; i++) {
       (i / n <= progress + 0.001 ? done : ahead).add(point(i / n));
     }
-    dots(ahead, r, Graphite.markQuiet);
+    dots(ahead, r, quiet);
     dots(done, r, on);
     dot(a, r * 2.6, on);
-    dot(b, r * 2.6, progress > 0.999 ? on : Graphite.markQuiet);
+    dot(b, r * 2.6, progress > 0.999 ? on : quiet);
     return point(progress);
   }
 

@@ -8,6 +8,14 @@ import 'package:flutter/foundation.dart';
 abstract final class AppAssets {
   AppAssets._();
 
+  // ── Onboarding ───────────────────────────────────────────────────────────────
+
+  /// One-colour airline silhouettes for the branded passes in onboarding,
+  /// which runs before any logo could be fetched.
+  static const String onboardingEmirates =
+      'assets/onboarding/brands/emirates.svg';
+  static const String onboardingIndigo = 'assets/onboarding/brands/indigo.svg';
+
   // ── Branding ─────────────────────────────────────────────────────────────────
 
   /// Docket app icon (v5): full-square 512px raster with no mask applied;

@@ -163,6 +163,7 @@ flutter:
     - assets/fonts/InstrumentSerif-OFL.txt
     - assets/branding/docket_icon.png
     - assets/branding/docket_mark.svg
+    - assets/onboarding/brands/
     - assets/passes/bookmyshow.svg
     - assets/passes/bookmyshow-logo-vector.svg
     - assets/passes/zomato.svg

@@ -12,6 +12,7 @@ import '../../../../core/assets/app_assets.dart';
 import '../../../../core/haptics/haptic_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../shared/widgets/bounce_tap.dart';
+import 'graphite_brands.dart';
 import 'graphite_kit.dart';
 import 'graphite_motion.dart';
 import 'graphite_pages.dart';
@@ -19,7 +20,7 @@ import 'graphite_scenes.dart';
 
 /// Onboarding in the language of a system setup sheet: a black page, one
 /// graphite object acting out the feature, a white line running into grey
-/// copy, and two quiet pills that never move.
+/// copy, and one solid button that never leaves its place.
 ///
 /// Pages are a continuous value, so a swipe scrubs the dissolve directly and
 /// the buttons release the same spring.
@@ -73,6 +74,7 @@ class _GraphiteOnboardingState extends State<GraphiteOnboarding>
     super.initState();
     _clock.addListener(_tick);
     _clock.repeat(min: 0, max: 86400, period: const Duration(days: 1));
+    GraphiteBrand.precache();
     _open();
   }
 
@@ -619,7 +621,8 @@ class _TopBar extends StatelessWidget {
   }
 }
 
-/// Two pills in fixed places. Only their labels change.
+/// One solid button and, under it, the way out as plain text. The button is
+/// only as wide as what it says, and grows between labels from its centre.
 class _Controls extends StatelessWidget {
   const _Controls({
     required this.scene,
@@ -629,9 +632,10 @@ class _Controls extends StatelessWidget {
     required this.onSkipSignIn,
   });
 
-  static const double pill = 54;
-  static const double gap = 10;
-  static const double height = pill * 2 + gap;
+  static const double button = 52;
+  static const double gap = 6;
+  static const double text = 44;
+  static const double height = button + gap + text;
 
   final GraphiteScene scene;
   final VoidCallback onNext;
@@ -644,7 +648,7 @@ class _Controls extends StatelessWidget {
     final bool last = scene == GraphiteScene.ready;
     return Column(
       children: <Widget>[
-        _Pill(
+        _PrimaryButton(
           label: switch (scene) {
             GraphiteScene.welcome => 'Get Started',
             GraphiteScene.ready => 'Continue with Google',
@@ -653,20 +657,16 @@ class _Controls extends StatelessWidget {
           leading: last
               ? SvgPicture.asset(
                   AppAssets.googleMark,
-                  width: 20,
-                  height: 20,
+                  width: _PrimaryButton.mark,
+                  height: _PrimaryButton.mark,
                   excludeFromSemantics: true,
                 )
               : null,
-          fill: Graphite.pill,
-          edge: const Color(0xFF3B3B3D),
           onTap: last ? onSignIn : onNext,
         ),
         const SizedBox(height: gap),
-        _Pill(
+        _TextButton(
           label: last ? 'Not Now' : 'Skip',
-          fill: Graphite.pillQuiet,
-          edge: const Color(0xFF1E1E1F),
           onTap: last ? onSkipSignIn : onSkip,
         ),
       ],
@@ -674,19 +674,94 @@ class _Controls extends StatelessWidget {
   }
 }
 
-class _Pill extends StatelessWidget {
-  const _Pill({
+class _PrimaryButton extends StatelessWidget {
+  const _PrimaryButton({
     required this.label,
-    required this.fill,
-    required this.edge,
     required this.onTap,
     this.leading,
   });
 
+  static const double mark = 20;
+  static const double _markGap = 10;
+  static const double _side = 34;
+  static const double _least = 168;
+
   final String label;
   final Widget? leading;
-  final Color fill;
-  final Color edge;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final TextStyle style = AppFonts.ui(
+      fontSize: 17,
+      fontWeight: FontWeight.w600,
+      letterSpacing: -0.2,
+      color: Graphite.page,
+    );
+    final TextPainter measured = TextPainter(
+      text: TextSpan(text: label, style: style),
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    final double content =
+        measured.width + (leading == null ? 0 : mark + _markGap);
+    measured.dispose();
+
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints box) {
+        final double width = (content + _side * 2).clamp(_least, box.maxWidth);
+        return Semantics(
+          button: true,
+          child: BounceTap(
+            scaleFactor: 0.96,
+            onTap: onTap,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 520),
+              curve: GraphiteMotion.out,
+              width: width,
+              height: _Controls.button,
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                color: Graphite.title,
+                borderRadius: BorderRadius.circular(_Controls.button / 2),
+              ),
+              // Words keep their own size while the button opens or closes
+              // around them, rather than being squeezed by it.
+              child: OverflowBox(
+                minWidth: 0,
+                maxWidth: box.maxWidth,
+                child: _Swap(
+                  id: label,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          if (leading != null) ...<Widget>[
+                            leading!,
+                            const SizedBox(width: _markGap),
+                          ],
+                          Text(label, maxLines: 1, style: style),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _TextButton extends StatelessWidget {
+  const _TextButton({required this.label, required this.onTap});
+
+  final String label;
   final VoidCallback onTap;
 
   @override
@@ -694,55 +769,58 @@ class _Pill extends StatelessWidget {
     return Semantics(
       button: true,
       child: BounceTap(
-        scaleFactor: 0.97,
+        scaleFactor: 0.96,
         onTap: onTap,
+        // The words are small; the target is not.
         child: Container(
-          height: _Controls.pill,
-          width: double.infinity,
+          height: _Controls.text,
+          width: 132,
+          color: Colors.transparent,
           alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: fill,
-            borderRadius: BorderRadius.circular(_Controls.pill / 2),
-            border: Border.all(color: edge),
-          ),
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 420),
-            switchInCurve: const Interval(0.3, 1, curve: GraphiteMotion.out),
-            switchOutCurve: const Interval(0.5, 1, curve: Curves.easeInOut),
-            transitionBuilder: (Widget child, Animation<double> animation) =>
-                AnimatedBuilder(
-                  animation: animation,
-                  child: child,
-                  builder: (_, Widget? child) => _Resolve(
-                    amount: animation.value,
-                    rise: 0,
-                    sigma: 7,
-                    child: child!,
-                  ),
-                ),
-            child: Row(
-              key: ValueKey<String>(label),
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                if (leading != null) ...<Widget>[
-                  leading!,
-                  const SizedBox(width: 10),
-                ],
-                Text(
-                  label,
-                  maxLines: 1,
-                  style: AppFonts.ui(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: -0.2,
-                    color: Graphite.title,
-                  ),
-                ),
-              ],
+          child: _Swap(
+            id: label,
+            child: Text(
+              label,
+              maxLines: 1,
+              style: AppFonts.ui(
+                fontSize: 15,
+                fontWeight: FontWeight.w500,
+                letterSpacing: -0.1,
+                color: Graphite.body,
+              ),
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Trades one label for the next through the flow's blur.
+class _Swap extends StatelessWidget {
+  const _Swap({required this.id, required this.child});
+
+  final String id;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 420),
+      switchInCurve: const Interval(0.3, 1, curve: GraphiteMotion.out),
+      switchOutCurve: const Interval(0.5, 1, curve: Curves.easeInOut),
+      transitionBuilder: (Widget child, Animation<double> animation) =>
+          AnimatedBuilder(
+            animation: animation,
+            child: child,
+            builder: (_, Widget? child) => _Resolve(
+              amount: animation.value,
+              rise: 0,
+              sigma: 7,
+              child: child!,
+            ),
+          ),
+      child: KeyedSubtree(key: ValueKey<String>(id), child: child),
     );
   }
 }

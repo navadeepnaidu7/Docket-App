@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
 
+import 'graphite_brands.dart';
 import 'graphite_kit.dart';
 import 'graphite_motion.dart';
 import 'graphite_pages.dart';
@@ -676,14 +677,15 @@ class GraphiteStagePainter extends CustomPainter {
   // ── 5. A mess becomes a stack, and the past leaves it ─────────────────────
 
   void _order(GraphitePen pen, double t) {
-    const List<GraphiteDoc> kinds = <GraphiteDoc>[
-      GraphiteDoc.flight,
-      GraphiteDoc.train,
-      GraphiteDoc.film,
-      GraphiteDoc.bus,
-      GraphiteDoc.train,
-      GraphiteDoc.flight,
-    ];
+    const List<(GraphiteDoc, GraphiteBrand?)> passes =
+        <(GraphiteDoc, GraphiteBrand?)>[
+          (GraphiteDoc.flight, GraphiteBrand.emirates),
+          (GraphiteDoc.film, GraphiteBrand.district),
+          (GraphiteDoc.film, GraphiteBrand.bookMyShow),
+          (GraphiteDoc.flight, GraphiteBrand.indigo),
+          (GraphiteDoc.train, null),
+          (GraphiteDoc.bus, null),
+        ];
     const List<List<double>> mess = <List<double>>[
       // x, y, z, rx, ry, rz
       <double>[-74, 72, 40, 0.5, 0.5, -0.5],
@@ -699,13 +701,21 @@ class GraphiteStagePainter extends CustomPainter {
         GraphiteMotion.at(t, 5.0, 1, GraphiteMotion.inOut);
     final double drift = frame.reduceMotion ? 0 : frame.time;
 
+    // The page light takes after whichever pass is in front.
+    Color front(Color Function(GraphiteBrand) of) => Color.lerp(
+      of(passes[gone.floor()].$2!),
+      of(passes[gone.ceil()].$2!),
+      gone % 1,
+    )!;
     pen.glow(
       const Offset(0, 70),
       210,
       frame.time,
-      GraphiteMotion.at(t, 1.6, 0.9) * 0.6,
+      GraphiteMotion.at(t, 1.6, 0.9) * 0.8,
+      first: front((GraphiteBrand b) => b.glow),
+      second: front((GraphiteBrand b) => b.foil),
     );
-    for (int i = kinds.length - 1; i >= 0; i--) {
+    for (int i = passes.length - 1; i >= 0; i--) {
       final double tidy = GraphiteMotion.spring(
         t - 0.95 - i * 0.07,
         damping: 0.82,
@@ -724,7 +734,7 @@ class GraphiteStagePainter extends CustomPainter {
             (1 - GraphiteMotion.smoothstep(0.35, 1, left)),
         left * 14 + math.max(0, j - 2.4) * 1.8 * tidy.clamp(0, 1),
         () => pen.doc(
-          kinds[i],
+          passes[i].$1,
           graphitePose(
             x: to(m[0], -left * 60),
             y: to(m[1], 66 - j * 50 + left * 150),
@@ -740,6 +750,10 @@ class GraphiteStagePainter extends CustomPainter {
               GraphiteMotion.at(t, 1.6, 0.5) *
               GraphiteMotion.smoothstep(0.6, 0, j) *
               (1 - left),
+          brand: passes[i].$2,
+          // Colour arrives with order: graphite while it is a mess, then each
+          // pass takes its finish as it lands, front to back.
+          tint: GraphiteMotion.at(t, 1.35 + i * 0.13, 0.9),
         ),
       );
     }

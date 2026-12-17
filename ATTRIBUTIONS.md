@@ -149,6 +149,11 @@ in `tool/design_src/archive_covers/sources.json`.
 - `assets/passes/bookmyshow*.svg`, `assets/passes/district-logo.svg`,
   `assets/passes/zomato.svg` — third-party brand marks, used nominatively to
   identify the source of a pass.
+- `assets/onboarding/brands/` — one-colour silhouettes of the
+  [Emirates](https://commons.wikimedia.org/wiki/File:Emirates_logo.svg) and
+  [IndiGo](https://commons.wikimedia.org/wiki/File:IndiGo_Airlines_logo.svg) logos from
+  Wikimedia Commons. Trademarks of their airlines, shown to illustrate supported passes;
+  they do not imply endorsement.
 - Passes add-menu symbols use the MIT-licensed `cupertino_icons` package;
   the bus silhouette is original Docket vector artwork. The former generated
   artwork in `assets/passes/add/` is retained as a design archive and does not

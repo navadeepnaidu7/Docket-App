@@ -52,8 +52,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     if (_signingIn) return;
     _signingIn = true;
     try {
-      final bool signedIn =
-          await ref.read(authControllerProvider.notifier).signInWithGoogle();
+      final bool signedIn = await ref
+          .read(authControllerProvider.notifier)
+          .signInWithGoogle();
       if (signedIn) await _completeOnboarding();
     } on GoogleAuthFailure catch (e) {
       if (mounted) await _showAuthError(e.message);

@@ -46,8 +46,16 @@ flows were removed the same day; they remain in git history before this change.
 - Art direction is the owner's: Apple's setup sheets (Apple Watch passcode, card reader,
   camera pairing). A black page, one graphite object with hairline edges and a sheen that
   shifts hue as it turns, a faint violet and amber glow, and solid white kept for the one
-  thing to look at. Copy is a white line running into grey, above two pills that never move.
-- Everything is drawn on a canvas with one shared camera, so there are no image assets.
+  thing to look at. Copy is a white line running into grey.
+- Controls are one compact solid white button and Skip as small text under it, always in the
+  same place. The button is as wide as its label and widens for Continue with Google. Decided
+  17 December 2026 over two full-width pills, which gave leaving the same weight as going on.
+- The order page is the one place with brand colour. Passes start as graphite and take a
+  finish as they land in the stack: Emirates, District, BookMyShow and IndiGo, each an
+  anodised body, a foil stub and a one-colour mark (`graphite_brands.dart`). They are not the
+  real pass faces, and the page glow follows the front pass.
+- Everything is drawn on a canvas with one shared camera. The only image assets are the brand
+  marks, rasterised once; until they load a pass keeps its plain glyph.
   `graphite_kit.dart` holds the materials and objects, `graphite_scenes.dart` the six
   illustrations, `graphite_pages.dart` the copy and its timing.
 - Flow: welcome, documents on this phone, passes adding themselves, live updates, order,
