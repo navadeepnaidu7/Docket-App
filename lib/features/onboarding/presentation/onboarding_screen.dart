@@ -5,7 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../auth/application/auth_session_provider.dart';
 import '../../auth/application/google_auth_gateway.dart';
 import '../../dashboard/presentation/dashboard_screen.dart';
-import 'paper/paper_onboarding.dart';
+import 'graphite/graphite_onboarding.dart';
 
 class OnboardingScreen extends ConsumerStatefulWidget {
   const OnboardingScreen({super.key});
@@ -84,7 +84,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return PaperOnboarding(
+    return GraphiteOnboarding(
       onSignIn: _signIn,
       onSkipSignIn: _completeOnboarding,
     );

@@ -37,19 +37,30 @@ pass faces (train/bus/movie) and the bottom navigation bar. The refresh is about
 the UI elements around them — colour, type, buttons, sheets, lists, empty states. Onboarding and entry flows
 inherit the token changes but get no layout work yet.
 
-## Onboarding: paper sky
+## Onboarding: graphite
 
-Status: implemented (Dec 2026), replacing the `fuse/` flow in `OnboardingScreen`. The `fuse/`
-widgets remain in source, unused, until the owner signs off on removing them.
+Status: implemented (17 December 2026) in `lib/features/onboarding/presentation/graphite/`,
+the only onboarding in the app. Always dark, in both themes. The earlier `fuse/` and paper-sky
+flows were removed the same day; they remain in git history before this change.
 
-- Art direction is a handmade torn-watercolour-paper diorama, chosen by the owner over flat
-  or 3D illustration. Layers were generated separately (Nano Banana 3 through Magnific, one
-  style anchor), cut out, and given baked soft shadows. Sources and a preview recording are in
-  `tool/design_src/onboarding/paper/`; app assets are `assets/onboarding/paper/*.webp`.
-- Flow: the app icon floods into the sky, the layers fold up like a pop-up book, then five
-  scenes (welcome, local security, trips, passport chip, sign in). A `PageView` drives a
-  continuous camera, so swiping scrubs every layer at its own depth. Scene objects rise from
-  the clouds on arrival; the lock drops and swings, and the chip rings pulse after each tap.
-- Sign in calls `AuthController.signInWithGoogle`; "Not now" finishes onboarding signed out.
-- Reduce motion skips the intro and freezes ambient drift. Preview without the wallet:
-  `flutter run -t lib/main_onboarding_preview.dart`.
+- Art direction is the owner's: Apple's setup sheets (Apple Watch passcode, card reader,
+  camera pairing). A black page, one graphite object with hairline edges and a sheen that
+  shifts hue as it turns, a faint violet and amber glow, and solid white kept for the one
+  thing to look at. Copy is a white line running into grey, above two pills that never move.
+- Everything is drawn on a canvas with one shared camera, so there are no image assets.
+  `graphite_kit.dart` holds the materials and objects, `graphite_scenes.dart` the six
+  illustrations, `graphite_pages.dart` the copy and its timing.
+- Flow: welcome, documents on this phone, passes adding themselves, live updates, order,
+  then "You're All Set" with Google sign-in or Not Now. One phone is shared by the middle
+  three pages and turns between poses while its contents dissolve through blur.
+- Words named by an illustration turn from grey to white as it happens, once, and stay lit.
+- Pages are one continuous value: swiping scrubs the dissolve, buttons release a spring, and
+  Skip removes the pages in between so Back returns to where the user left.
+- Blur is applied in flat screen space, never under a perspective transform, where it
+  misplaces the layer.
+- Reduce motion shows one resting frame per page with all cued words lit.
+- Copy describes the finished wallet, by owner decision. Two lines are ahead of the build:
+  flights arriving on their own (calendar import covers train, bus and movie only, see
+  [calendar import](calendar-import.md)), and the next trip sorting to the top of the deck.
+- Preview without the wallet: `flutter run -t lib/main_onboarding_preview.dart`. Review
+  frames: `flutter test --no-pub tool/onboarding_preview_test.dart`.

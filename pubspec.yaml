@@ -162,8 +162,6 @@ flutter:
     - assets/fonts/Geist-OFL.txt
     - assets/fonts/InstrumentSerif-OFL.txt
     - assets/branding/docket_icon.png
-    # Handmade paper-sky onboarding layers; sources in tool/design_src/onboarding/paper/.
-    - assets/onboarding/paper/
     - assets/branding/docket_mark.svg
     - assets/passes/bookmyshow.svg
     - assets/passes/bookmyshow-logo-vector.svg
@@ -181,6 +179,7 @@ flutter:
     - assets/auth/google/android_dark_rd_SI.svg
     - assets/auth/google/ios_dark_rd_SI.svg
     - assets/auth/google/ios_dark_rd_na.svg
+    - assets/auth/google/g_mark.svg
     - assets/navbar/ids_filled.svg
     - assets/navbar/ids_unfilled.svg
     - assets/navbar/passes_filled.svg

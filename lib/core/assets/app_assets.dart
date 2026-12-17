@@ -90,6 +90,9 @@ abstract final class AppAssets {
   static const String googleSignInIosUnavailable =
       'assets/auth/google/ios_dark_rd_na.svg';
 
+  /// The bare Google G, for a button that supplies its own surface.
+  static const String googleMark = 'assets/auth/google/g_mark.svg';
+
   /// Platform-appropriate Google Sign-In button for the current target.
   static String get googleSignInButton {
     switch (defaultTargetPlatform) {

@@ -1,14 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-import 'features/onboarding/presentation/paper/paper_onboarding.dart';
+import 'features/onboarding/presentation/graphite/graphite_onboarding.dart';
 
-/// Standalone preview of the paper onboarding, with no wallet, storage or
+/// Standalone preview of the onboarding, with no wallet, storage or
 /// account behind it. Run with `flutter run -t lib/main_onboarding_preview.dart`.
 /// Finishing the flow replays it from the start.
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   GoogleFonts.config.allowRuntimeFetching = false;
+  SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   runApp(const _PreviewApp());
 }
 
@@ -29,7 +31,7 @@ class _PreviewAppState extends State<_PreviewApp> {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'Docket onboarding',
-      home: PaperOnboarding(
+      home: GraphiteOnboarding(
         key: ValueKey<int>(_run),
         onSignIn: _replay,
         onSkipSignIn: _replay,

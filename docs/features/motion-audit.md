@@ -75,12 +75,10 @@ the step-change timeline has one name rather than five hand-typed durations.
 `easeOutQuint` in `core/motion/entry_reveal.dart` stays — it is the route-push and
 progress curve, and `studio_page_route.dart` is not in scope here.
 
-Two `easeInCubic` sites are deliberately left alone:
+One `easeInCubic` site is deliberately left alone:
 
 - `shared/widgets/morph_sheet.dart` — the audit excluded the bottom-anchored morph
   sheet as already well considered.
-- `onboarding/.../accordion_step.dart` — a once-per-install flow, so "routine exit"
-  does not apply, and it was not raised.
 
 ## Finding 1 — dashboard backdrop tickers (HIGH, performance)
 

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:docket/app.dart';
@@ -39,29 +40,40 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     SharedPreferences.setMockInitialValues(<String, Object>{});
 
+    // Bundled faces decode off the fake clock; finish that before pumping.
+    await tester.runAsync(() async {
+      for (final FontWeight w in const <FontWeight>[
+        FontWeight.w400,
+        FontWeight.w500,
+        FontWeight.w600,
+        FontWeight.w700,
+      ]) {
+        GoogleFonts.geist(fontWeight: w);
+      }
+      await GoogleFonts.pendingFonts();
+    });
+
     await tester.pumpWidget(
       const ProviderScope(child: DocketApp(hasSeenOnboarding: false)),
     );
 
-    // The intro waits up to 1.5s for artwork, then plays for about 2.3s;
-    // the copy is built from the first frame, before it fades in.
-    await pumpUntilFound(tester, find.text('Get started'), maxAttempts: 60);
-    // A tap during the intro only skips it; let it finish first.
-    for (int i = 0; i < 50; i++) {
+    // The controls fade in over the first second and a half.
+    await pumpUntilFound(tester, find.text('Get Started'));
+    for (int i = 0; i < 16; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
 
-    await tester.tap(find.text('Get started'));
+    await tester.tap(find.text('Get Started'));
     for (int i = 0; i < 15; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    expect(find.text('Locked to\nthis phone.'), findsOneWidget);
+    expect(find.text('Only on This Phone'), findsOneWidget);
     expect(find.text('Continue'), findsOneWidget);
 
     await tester.tap(find.text('Skip'));
     for (int i = 0; i < 20; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    expect(find.text('Not now'), findsOneWidget);
+    expect(find.text('Not Now'), findsOneWidget);
   });
 }
