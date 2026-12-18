@@ -70,7 +70,7 @@ void main() {
     });
 
     if (film) {
-      const List<double> stay = <double>[7.2, 6.2, 7.4, 6, 7, 5.5];
+      const List<double> stay = <double>[7.2, 6.2, 7.4, 6, 15, 5.5];
       int frame = 0;
       for (int page = 0; page < stay.length; page++) {
         for (int i = 0; i < stay[page] * 30; i++) {
@@ -89,7 +89,8 @@ void main() {
       <int>[2, 4, 8, 14, 22, 26, 30, 42],
       <int>[2, 4, 10, 16, 22, 32, 40, 60],
       <int>[2, 4, 10, 18, 21, 28, 32, 46],
-      <int>[8, 13, 18, 20, 26, 37, 42, 66],
+      // Connection, first handoff, each active pass and the return to the first.
+      <int>[8, 13, 18, 22, 25, 27, 30, 37, 51, 61, 89, 118, 142],
       <int>[2, 4, 10, 18, 26, 29, 34, 50],
     ];
     for (int page = 0; page < shots.length; page++) {

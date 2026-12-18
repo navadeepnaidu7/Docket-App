@@ -70,6 +70,13 @@ void main() {
       await wait(tester, 1200);
       expect(title(page), findsOneWidget);
       expect(title(page - 1), findsNothing);
+      if (graphitePages[page].scene == GraphiteScene.order) {
+        // Let the passes cycle back to the first brand, then leave mid-turn.
+        await tester.pump(const Duration(seconds: 13));
+        await wait(tester, 1250);
+        expect(title(page), findsOneWidget);
+        expect(find.text('Continue').hitTestable(), findsOneWidget);
+      }
     }
     await tester.tap(find.text('Continue with Google'));
     await tester.tap(find.text('Not Now'));
@@ -128,10 +135,31 @@ void main() {
     });
   }
 
+  testWidgets('Back works as the connections turn into passes', (
+    WidgetTester tester,
+  ) async {
+    await open(tester);
+    final int order = graphitePages.indexWhere(
+      (GraphitePage page) => page.scene == GraphiteScene.order,
+    );
+    for (int page = 1; page <= order; page++) {
+      await tester.tap(find.text(page == 1 ? 'Get Started' : 'Continue'));
+      await wait(tester, 1200);
+    }
+    expect(title(order), findsOneWidget);
+    await wait(tester, 1050);
+    await tester.binding.handlePopRoute();
+    await wait(tester, 1200);
+    expect(title(order - 1), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Reduced motion still turns pages', (WidgetTester tester) async {
     await open(tester, reduceMotion: true);
-    await tester.tap(find.text('Get Started'));
-    await wait(tester, 500);
-    expect(title(1), findsOneWidget);
+    for (int page = 1; page < graphitePages.length; page++) {
+      await tester.tap(find.text(page == 1 ? 'Get Started' : 'Continue'));
+      await wait(tester, 500);
+      expect(title(page), findsOneWidget);
+    }
   });
 }

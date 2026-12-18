@@ -30,10 +30,7 @@ class GraphitePage {
   final double rest;
 }
 
-/// Copy describes the whole wallet, by owner decision, so two lines run ahead
-/// of the build: flights arriving on their own, and the next trip sorting to
-/// the top (docs/features/visual-refresh.md tracks them). Cue times are tuned
-/// against graphite_scenes.dart.
+/// Cue times are tuned against graphite_scenes.dart.
 const List<GraphitePage> graphitePages = <GraphitePage>[
   GraphitePage(
     scene: GraphiteScene.welcome,
@@ -93,16 +90,15 @@ const List<GraphitePage> graphitePages = <GraphitePage>[
     scene: GraphiteScene.order,
     title: 'Beautifully in Order',
     body: <GraphiteRun>[
-      GraphiteRun('Every pass gets '),
-      GraphiteRun('its own design', 1.7),
-      GraphiteRun('. Your '),
-      GraphiteRun('next trip stays on top', 2.5),
-      GraphiteRun(', and past ones '),
-      GraphiteRun('move to the archive', 3.4),
+      GraphiteRun('Bookings from '),
+      GraphiteRun('connected accounts', 0.25),
+      GraphiteRun(' become '),
+      GraphiteRun('passes', 1.65),
+      GraphiteRun(' with familiar '),
+      GraphiteRun('logos and colours', 2.15),
       GraphiteRun('.'),
     ],
-    loop: 8.6,
-    rest: 2.9,
+    rest: 3.3,
   ),
   GraphitePage(
     scene: GraphiteScene.ready,

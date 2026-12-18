@@ -2,10 +2,10 @@ import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
 
-import 'graphite_brands.dart';
 import 'graphite_kit.dart';
 import 'graphite_motion.dart';
 import 'graphite_pages.dart';
+import 'graphite_passes.dart';
 
 /// Everything one frame of the stage needs. Mutated in place by the ticker,
 /// which then pokes the painter's repaint listenable.
@@ -145,11 +145,7 @@ class GraphiteStagePainter extends CustomPainter {
     if (loop == null) return (raw, 1);
     final double t = raw % loop;
     final double leave = GraphiteMotion.smoothstep(loop - 0.7, loop - 0.1, t);
-    // The other scenes build themselves up from nothing on a replay.
-    final double enter = page.scene == GraphiteScene.order
-        ? GraphiteMotion.at(t, 0, 0.6)
-        : 1;
-    return (t, (1 - leave) * enter);
+    return (t, 1 - leave);
   }
 
   _Phone _phone(int slot) {
@@ -200,7 +196,7 @@ class GraphiteStagePainter extends CustomPainter {
       case GraphiteScene.live:
         _live(pen, t, phone);
       case GraphiteScene.order:
-        _order(pen, t);
+        pen.connectPasses(t);
       case GraphiteScene.ready:
         _ready(pen, t);
     }
@@ -672,91 +668,6 @@ class GraphiteStagePainter extends CustomPainter {
     );
     digits('12', 1 - GraphiteMotion.smoothstep(0, 0.6, v), v * 10, -v);
     digits('24', GraphiteMotion.smoothstep(0.2, 0.9, v), (1 - v) * 10, 1 - v);
-  }
-
-  // ── 5. A mess becomes a stack, and the past leaves it ─────────────────────
-
-  void _order(GraphitePen pen, double t) {
-    const List<(GraphiteDoc, GraphiteBrand?)> passes =
-        <(GraphiteDoc, GraphiteBrand?)>[
-          (GraphiteDoc.flight, GraphiteBrand.emirates),
-          (GraphiteDoc.film, GraphiteBrand.district),
-          (GraphiteDoc.film, GraphiteBrand.bookMyShow),
-          (GraphiteDoc.flight, GraphiteBrand.indigo),
-          (GraphiteDoc.train, null),
-          (GraphiteDoc.bus, null),
-        ];
-    const List<List<double>> mess = <List<double>>[
-      // x, y, z, rx, ry, rz
-      <double>[-74, 72, 40, 0.5, 0.5, -0.5],
-      <double>[82, -8, 10, -0.5, -0.7, 0.42],
-      <double>[-80, -62, -60, 0.6, 0.6, 0.34],
-      <double>[60, -92, -110, 0.3, -0.5, -0.3],
-      <double>[60, 118, -90, -0.6, 0.4, 0.22],
-      <double>[0, 0, -190, 0.2, 0.2, -0.6],
-    ];
-    // How many past trips have left the front of the stack.
-    final double gone =
-        GraphiteMotion.at(t, 3.2, 1, GraphiteMotion.inOut) +
-        GraphiteMotion.at(t, 5.0, 1, GraphiteMotion.inOut);
-    final double drift = frame.reduceMotion ? 0 : frame.time;
-
-    // The page light takes after whichever pass is in front.
-    Color front(Color Function(GraphiteBrand) of) => Color.lerp(
-      of(passes[gone.floor()].$2!),
-      of(passes[gone.ceil()].$2!),
-      gone % 1,
-    )!;
-    pen.glow(
-      const Offset(0, 70),
-      210,
-      frame.time,
-      GraphiteMotion.at(t, 1.6, 0.9) * 0.8,
-      first: front((GraphiteBrand b) => b.glow),
-      second: front((GraphiteBrand b) => b.foil),
-    );
-    for (int i = passes.length - 1; i >= 0; i--) {
-      final double tidy = GraphiteMotion.spring(
-        t - 0.95 - i * 0.07,
-        damping: 0.82,
-        period: 0.95,
-      );
-      final double place = i - gone;
-      final double left = (-place).clamp(0.0, 1.0);
-      final double j = math.max(0, place);
-      final List<double> m = mess[i];
-      final double wobble = math.sin(drift * 0.9 + i * 1.7) * 0.05;
-      double to(double from, double target) =>
-          GraphiteMotion.mix(from, target, tidy);
-      final double back = 1 - GraphiteMotion.smoothstep(3.2, 4.6, j);
-      pen.layer(
-        GraphiteMotion.mix(1, back, tidy.clamp(0, 1)) *
-            (1 - GraphiteMotion.smoothstep(0.35, 1, left)),
-        left * 14 + math.max(0, j - 2.4) * 1.8 * tidy.clamp(0, 1),
-        () => pen.doc(
-          passes[i].$1,
-          graphitePose(
-            x: to(m[0], -left * 60),
-            y: to(m[1], 66 - j * 50 + left * 150),
-            z: to(m[2], -j * 58 + left * 90),
-            rx: to(m[3] + wobble, 0.1 - left * 0.5),
-            ry: to(m[4] + wobble, math.sin(drift * 0.8) * 0.07 + left * 0.4),
-            rz: to(m[5], -left * 0.22),
-          ),
-          w: 286,
-          h: 178,
-          light: to(m[4], math.sin(drift * 0.8 - j * 0.5) * 0.7),
-          lit:
-              GraphiteMotion.at(t, 1.6, 0.5) *
-              GraphiteMotion.smoothstep(0.6, 0, j) *
-              (1 - left),
-          brand: passes[i].$2,
-          // Colour arrives with order: graphite while it is a mess, then each
-          // pass takes its finish as it lands, front to back.
-          tint: GraphiteMotion.at(t, 1.35 + i * 0.13, 0.9),
-        ),
-      );
-    }
   }
 
   // ── 6. A full turn of the ring, then the check ────────────────────────────

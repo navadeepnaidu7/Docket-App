@@ -50,10 +50,13 @@ flows were removed the same day; they remain in git history before this change.
 - Controls are one compact solid white button and Skip as small text under it, always in the
   same place. The button is as wide as its label and widens for Continue with Google. Decided
   17 December 2026 over two full-width pills, which gave leaving the same weight as going on.
-- The order page is the one place with brand colour. Passes start as graphite and take a
-  finish as they land in the stack: Emirates, District, BookMyShow and IndiGo, each an
-  anodised body, a foil stub and a one-colour mark (`graphite_brands.dart`). They are not the
-  real pass faces, and the page glow follows the front pass.
+- On the order page, four brand marks alternate with flight, train, cinema and bus
+  symbols. Their eight dotted trails form a 72-point ring and open into a pass stack.
+  The introduction plays once. Each pass carries a single centred mark. As the front pass
+  leaves, the next mark grows and its graphite pass takes on the brand colour. The ambient
+  glow follows the active pass. Reduced motion holds the first finished stack.
+  The symbols represent bookings from connected accounts, not individual sign-ins.
+  The actual wallet faces have their own layouts and brand fallbacks.
 - Everything is drawn on a canvas with one shared camera. The only image assets are the brand
   marks, rasterised once; until they load a pass keeps its plain glyph.
   `graphite_kit.dart` holds the materials and objects, `graphite_scenes.dart` the six
@@ -67,8 +70,7 @@ flows were removed the same day; they remain in git history before this change.
 - Blur is applied in flat screen space, never under a perspective transform, where it
   misplaces the layer.
 - Reduce motion shows one resting frame per page with all cued words lit.
-- Copy describes the finished wallet, by owner decision. Two lines are ahead of the build:
-  flights arriving on their own (calendar import covers train, bus and movie only, see
-  [calendar import](calendar-import.md)), and the next trip sorting to the top of the deck.
+- Copy describes the finished wallet, by owner decision. Automatic flight import is ahead
+  of the build. [Calendar import](calendar-import.md) covers train, bus and movie only.
 - Preview without the wallet: `flutter run -t lib/main_onboarding_preview.dart`. Review
   frames: `flutter test --no-pub tool/onboarding_preview_test.dart`.
