@@ -141,7 +141,8 @@ class _PassIngestMorphOverlayState extends State<PassIngestMorphOverlay> {
     try {
       final File file = File(path);
       final Uint8List rawBytes = await file.readAsBytes();
-      final bool isPdf = path.toLowerCase().endsWith('.pdf') ||
+      final bool isPdf =
+          path.toLowerCase().endsWith('.pdf') ||
           (rawBytes.length >= 5 &&
               String.fromCharCodes(rawBytes.take(5)) == '%PDF-');
 

@@ -8,8 +8,8 @@ const _kWalletFilterCategoryKey = 'wallet_filter_category';
 
 final walletFilterEnabledProvider =
     StateNotifierProvider<WalletFilterEnabledNotifier, bool>(
-  (ref) => WalletFilterEnabledNotifier(),
-);
+      (ref) => WalletFilterEnabledNotifier(),
+    );
 
 class WalletFilterEnabledNotifier extends StateNotifier<bool> {
   WalletFilterEnabledNotifier() : super(false) {
@@ -30,8 +30,8 @@ class WalletFilterEnabledNotifier extends StateNotifier<bool> {
 
 final walletFilterCategoryProvider =
     StateNotifierProvider<WalletFilterCategoryNotifier, WalletFilterCategory>(
-  (ref) => WalletFilterCategoryNotifier(),
-);
+      (ref) => WalletFilterCategoryNotifier(),
+    );
 
 class WalletFilterCategoryNotifier extends StateNotifier<WalletFilterCategory> {
   WalletFilterCategoryNotifier() : super(WalletFilterCategory.all) {

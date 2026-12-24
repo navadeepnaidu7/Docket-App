@@ -9,6 +9,11 @@ abstract final class GraphiteMotion {
   static const Cubic out = Cubic(0.22, 1, 0.36, 1);
   static const Cubic inOut = Cubic(0.65, 0, 0.35, 1);
 
+  // The completion copy follows the last stroke, even if the check is retimed.
+  static const double checkStart = 2.68;
+  static const double checkDuration = 0.6;
+  static const double checkEnd = checkStart + checkDuration;
+
   /// 0 to 1 across `start .. start + duration`, shaped by [curve].
   static double at(
     double t,

@@ -310,14 +310,28 @@ class DocketApiClient implements DocketApi, TrainJourneyApi, CalendarImportApi {
       ),
     );
     _throwIfFailed(res, fallback: 'Could not load passes.');
+    if (res.bodyBytes.length < 64 * 1024) return _decodePassList(res);
+
+    // Decode both the text and the models off the UI isolate for large
+    // archives. Keep http's charset handling without sending the authenticated
+    // request, client or session to the worker.
+    final payload = http.Response.bytes(
+      res.bodyBytes,
+      res.statusCode,
+      headers: {'content-type': ?res.headers['content-type']},
+    );
+    return compute(_decodePassList, payload, debugLabel: 'decode pass list');
+  }
+
+  static PassListResponse _decodePassList(http.Response res) {
     final Object? body = jsonDecode(res.body);
-    if (body is! Map) {
+    if (body is! Map<String, dynamic>) {
       throw const PassIngestException(
         PassIngestCode.failed,
         'The server sent an unexpected passes response.',
       );
     }
-    return PassListResponse.fromJson(Map<String, dynamic>.from(body));
+    return PassListResponse.fromJson(body);
   }
 
   @override

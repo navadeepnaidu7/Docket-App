@@ -34,23 +34,25 @@ const Color _white = Color(0xFFFFFFFF);
 class GraphiteStagePainter extends CustomPainter {
   GraphiteStagePainter({
     required this.frame,
-    required this.region,
+    this.region,
     required super.repaint,
   });
 
   final GraphiteFrame frame;
 
-  /// Where the illustration may sit, in widget coordinates.
-  final Rect region;
+  /// Feature pages fade at the edge of their copy. The completion ring
+  /// occupies its own box and needs no fade at its lower edge.
+  final Rect? region;
 
   static const double designWidth = 402;
   static const double designHeight = 400;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final Rect stage = region ?? Offset.zero & size;
     final double scale = math.min(
-      region.width / designWidth,
-      region.height / designHeight,
+      stage.width / designWidth,
+      stage.height / designHeight,
     );
     // Offscreen layers are sized to the clip, so it stops where the sink
     // below has already turned everything black.
@@ -58,29 +60,41 @@ class GraphiteStagePainter extends CustomPainter {
       0,
       0,
       size.width,
-      math.min(size.height, region.bottom + 42 * scale),
+      math.min(size.height, stage.bottom + 42 * scale),
     );
     final GraphitePen pen = GraphitePen(
       canvas,
       view: view,
-      origin: region.center,
+      origin: stage.center,
       scale: scale,
     );
     canvas.save();
     canvas.clipRect(view);
-    canvas.translate(region.center.dx, region.center.dy);
+    canvas.translate(stage.center.dx, stage.center.dy);
     canvas.scale(scale);
     final double intro = GraphiteMotion.out.transform(frame.reveal);
     pen.dissolve(intro, (1 - intro) * 18, () => _scenes(pen));
     canvas.restore();
 
+    if (region == null) {
+      // Feather the glow outside the ring before it reaches the square clip.
+      canvas.drawRect(
+        view,
+        Paint()
+          ..shader = const RadialGradient(
+            colors: <Color>[Color(0x00000000), Graphite.page],
+            stops: <double>[0.83, 1],
+          ).createShader(view),
+      );
+      return;
+    }
     // Whatever runs past the region sinks into the page behind the copy.
     final double fade = 84 * scale;
     final Rect sink = Rect.fromLTRB(
       0,
-      region.bottom - fade,
+      stage.bottom - fade,
       size.width,
-      region.bottom + fade * 0.5,
+      stage.bottom + fade * 0.5,
     );
     canvas.drawRect(
       sink,
@@ -179,6 +193,7 @@ class GraphiteStagePainter extends CustomPainter {
         );
       case GraphiteScene.welcome:
       case GraphiteScene.order:
+      case GraphiteScene.account:
       case GraphiteScene.ready:
         return const _Phone(y: 250, z: -80, rx: 0.2, alpha: 0);
     }
@@ -197,6 +212,9 @@ class GraphiteStagePainter extends CustomPainter {
         _live(pen, t, phone);
       case GraphiteScene.order:
         pen.connectPasses(t);
+      case GraphiteScene.account:
+        // This step has its own static, full-screen layout.
+        break;
       case GraphiteScene.ready:
         _ready(pen, t);
     }
@@ -755,7 +773,12 @@ class GraphiteStagePainter extends CustomPainter {
         () => pen.check(
           Offset.zero,
           1.65,
-          GraphiteMotion.at(t, 2.68, 0.6, GraphiteMotion.inOut),
+          GraphiteMotion.at(
+            t,
+            GraphiteMotion.checkStart,
+            GraphiteMotion.checkDuration,
+            GraphiteMotion.inOut,
+          ),
         ),
       );
     }

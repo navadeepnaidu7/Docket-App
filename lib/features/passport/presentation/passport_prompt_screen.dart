@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -5,11 +7,9 @@ import '../../../core/haptics/haptic_service.dart';
 import '../../../core/sound/sound_service.dart';
 import '../../../core/validation/document_validators.dart';
 import '../../../shared/prompt_flow/prompt_flow_controller.dart';
-import '../../../shared/prompt_flow/prompt_flow_screen.dart';
 import '../../../shared/prompt_flow/prompt_step.dart';
 import '../../../shared/prompt_flow/widgets/prompt_inputs.dart';
 import '../../../shared/prompt_flow/widgets/prompt_slot_input.dart';
-import '../../../shared/prompt_flow/widgets/prompt_review.dart';
 import '../../../shared/widgets/completion_celebration.dart';
 import '../../mrz_scanner/domain/mrz_result.dart';
 import '../../nfc/application/bac_key_format.dart';
@@ -22,6 +22,8 @@ import '../../dashboard/application/wallet_order_provider.dart';
 import '../application/passport_list_provider.dart';
 import '../domain/passport_profile.dart';
 import 'flow/passport_prompt_flow.dart';
+import 'sheet/passport_sheet.dart';
+import 'sheet/passport_stage.dart';
 
 /// Which kind of passport the user said they were adding.
 ///
@@ -44,6 +46,9 @@ class PassportPromptScreen extends ConsumerStatefulWidget {
 class _PassportPromptScreenState extends ConsumerState<PassportPromptScreen> {
   late final PromptFlowController _flow;
   final NfcService _nfc = NfcService();
+  final PassportStage _stage = PassportStage();
+  String? _shownStep;
+  Timer? _onward;
 
   NfcPhase _nfcPhase = NfcPhase.idle;
   NfcFailure? _nfcFailure;
@@ -61,10 +66,26 @@ class _PassportPromptScreenState extends ConsumerState<PassportPromptScreen> {
         PassportFlag.isEPassport: widget.kind == PassportKind.ePassport,
       },
     );
+    _flow.addListener(_arrived);
+  }
+
+  /// Starts the chip read as soon as its step appears, the way a card
+  /// reader sheet does: holding the phone to the cover is the whole action.
+  void _arrived() {
+    final String id = _flow.current.id;
+    if (id == _shownStep) return;
+    _shownStep = id;
+    if (id == PassportField.nfcRead && _nfcPhase == NfcPhase.idle) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _flow.current.id == PassportField.nfcRead) _readChip();
+      });
+    }
   }
 
   @override
   void dispose() {
+    _onward?.cancel();
+    _flow.removeListener(_arrived);
     _nfc.stopNfcRead();
     _flow.dispose();
     super.dispose();
@@ -164,6 +185,12 @@ class _PassportPromptScreenState extends ConsumerState<PassportPromptScreen> {
 
     HapticService.success();
     setState(() => _nfcPhase = NfcPhase.success);
+    // The check is the confirmation; there is nothing to decide here.
+    _onward?.cancel();
+    _onward = Timer(const Duration(milliseconds: 1500), () {
+      if (!mounted || _flow.current.id != PassportField.nfcRead) return;
+      if (_nfcPhase == NfcPhase.success) _flow.next();
+    });
   }
 
   /// Sends the user to the field most likely to be wrong, and back here after.
@@ -321,155 +348,297 @@ class _PassportPromptScreenState extends ConsumerState<PassportPromptScreen> {
 
   // ── Step bodies ────────────────────────────────────────────────────────────
 
-  Widget _buildStep(BuildContext context, PromptStep step) {
-    if (step.id == PassportField.method) return _methodStep();
-    if (step.id == PassportField.review) return _reviewStep();
-    if (step.id == PassportField.nfcRead) {
-      return NfcPromptBody(phase: _nfcPhase, failure: _nfcFailure);
+  static const Map<String, PassportMark> _marks = <String, PassportMark>{
+    PassportField.name: PassportMark.name,
+    PassportField.passportNumber: PassportMark.number,
+    PassportField.dateOfBirth: PassportMark.dateOfBirth,
+    PassportField.expiryDate: PassportMark.expiry,
+    PassportField.nationality: PassportMark.nationality,
+    PassportField.gender: PassportMark.sex,
+  };
+
+  /// Title and line for asking a field, then the title for checking a
+  /// scanned one.
+  static const Map<String, (String, String, String)> _fieldCopy =
+      <String, (String, String, String)>{
+        PassportField.name: (
+          'Your Name',
+          'As printed, including any middle names.',
+          'Check Your Name',
+        ),
+        PassportField.passportNumber: (
+          'Passport Number',
+          'Printed at the top right of the photo page.',
+          'Check the Number',
+        ),
+        PassportField.dateOfBirth: (
+          'Date of Birth',
+          'Day, month and year.',
+          'Check Date of Birth',
+        ),
+        PassportField.expiryDate: (
+          'Expiry Date',
+          'Day, month and year.',
+          'Check Expiry Date',
+        ),
+        PassportField.nationality: (
+          'Nationality',
+          'The three-letter code, like IND.',
+          'Check Nationality',
+        ),
+        PassportField.gender: (
+          'Sex',
+          'As printed on the photo page.',
+          'Check Sex',
+        ),
+      };
+
+  /// Everything the sheet shows for the current step.
+  _Step _describe() {
+    final PromptStep step = _flow.current;
+    final String id = step.id;
+    final PromptFlowState s = _flow.state;
+
+    if (id == PassportField.method) {
+      _stage.show(PassportBeat.start);
+      return _Step(
+        key: 'method',
+        title: 'Add Your Passport',
+        body: const <SheetRun>[
+          SheetRun('Scan the '),
+          SheetRun('photo page', 1.2),
+          SheetRun(' and Docket fills in the rest.'),
+        ],
+        primary: 'Scan Photo Page',
+        onPrimary: () => _choosePath(PromptPath.scan),
+        link: 'Enter Details Manually',
+        onLink: () => _choosePath(PromptPath.manual),
+      );
     }
 
+    if (id == PassportField.review) {
+      final bool verified = s.flag(PassportFlag.chipRead);
+      _stage.show(PassportBeat.review);
+      final List<(String, String, String)> rows = <(String, String, String)>[
+        (PassportField.name, 'Name', s.value(PassportField.name)),
+        (
+          PassportField.passportNumber,
+          'Number',
+          s.value(PassportField.passportNumber),
+        ),
+        (
+          PassportField.dateOfBirth,
+          'Date of birth',
+          _date(s.value(PassportField.dateOfBirth)),
+        ),
+        (
+          PassportField.expiryDate,
+          'Expires',
+          _date(s.value(PassportField.expiryDate)),
+        ),
+        (
+          PassportField.nationality,
+          'Nationality',
+          s.value(PassportField.nationality),
+        ),
+        (PassportField.gender, 'Sex', _sex(s.value(PassportField.gender))),
+      ];
+      return _Step(
+        key: 'review',
+        title: 'Ready to Add',
+        body: const <SheetRun>[SheetRun('Tap a detail to change it.')],
+        input: PassportReviewList(
+          rows: rows,
+          chipVerified: verified,
+          onEdit: (String stepId) =>
+              _flow.jumpTo(stepId, returnTo: PassportField.review),
+        ),
+        inputHeight: PassportReviewList.heightFor(
+          rows.length,
+          chipVerified: verified,
+        ),
+        primary: 'Add to Wallet',
+        onPrimary: _save,
+      );
+    }
+
+    if (id == PassportField.nfcRead) return _chipStep();
+
+    // A field of the photo page.
+    _stage.show(PassportBeat.field, focus: _marks[id]);
+    final (String ask, String hint, String check) =
+        _fieldCopy[id] ?? (step.question(s), step.helper?.call(s) ?? '', '');
+    final bool confirming = _flow.isConfirming;
+    final bool trusted = _flow.state.flags['trustedScan'] ?? true;
+    return _Step(
+      key: '$id${confirming ? '-check' : ''}',
+      title: confirming ? check : ask,
+      body: <SheetRun>[
+        SheetRun(
+          !confirming
+              ? hint
+              : s.sourceOf(id) == FieldSource.chip
+              ? 'Read from the chip.'
+              : trusted
+              ? 'Read from the photo page.'
+              : 'The scan was unclear. Check it against the page.',
+        ),
+      ],
+      input: _input(step),
+      inputHeight: step.kind == PromptStepKind.choice && !confirming
+          ? 64.0 * step.choices.length
+          : 96,
+      error: _flow.currentError,
+      primary: confirming ? "That's Right" : 'Continue',
+      onPrimary: _onPrimary,
+      link: step.skippable && !confirming ? 'Skip for Now' : null,
+      onLink: _flow.skip,
+    );
+  }
+
+  _Step _chipStep() {
+    switch (_nfcPhase) {
+      case NfcPhase.idle:
+      case NfcPhase.waiting:
+      case NfcPhase.reading:
+        final bool reading = _nfcPhase != NfcPhase.idle;
+        _stage.show(PassportBeat.chipWaiting);
+        return _Step(
+          key: 'chip',
+          title: 'Place Phone on Back Cover',
+          body: const <SheetRun>[
+            SheetRun('Keep it in place until the chip is read.'),
+          ],
+          // The read starts by itself; this only shows if it was stopped.
+          primary: reading ? null : 'Start Reading',
+          onPrimary: _onPrimary,
+          link: 'Skip the Chip',
+          onLink: _skipChip,
+        );
+      case NfcPhase.success:
+        _stage.show(PassportBeat.chipDone);
+        return const _Step(
+          key: 'chip-done',
+          title: 'Chip Read',
+          body: <SheetRun>[
+            SheetRun('Your details came straight from the chip.'),
+          ],
+        );
+      case NfcPhase.failed:
+        _stage.show(PassportBeat.chipFailed);
+        final NfcFailure? failure = _nfcFailure;
+        final NfcRecovery? second = failure?.secondary;
+        return _Step(
+          key: 'chip-failed-${failure?.code}-$_bacAttempts',
+          title: failure?.title ?? 'The Chip Did Not Read',
+          body: <SheetRun>[SheetRun(failure?.body ?? '')],
+          primary: _labelFor(failure?.primary),
+          onPrimary: _onPrimary,
+          link: second == null || second == NfcRecovery.none
+              ? null
+              : _labelFor(second),
+          onLink: _onSecondary,
+        );
+    }
+  }
+
+  void _skipChip() {
+    if (_nfcPhase == NfcPhase.waiting || _nfcPhase == NfcPhase.reading) {
+      _nfc.stopNfcRead();
+    }
+    _recover(NfcRecovery.continueWithout);
+  }
+
+  Widget _input(PromptStep step) {
     // A value that came from a scan or the chip is confirmed, not re-asked.
     if (_flow.isConfirming) {
-      return PromptConfirmValue(
-        value: _flow.state.value(step.id),
-        source: _flow.state.sourceOf(step.id),
-        mono: step.style == PromptInputStyle.mono,
-        trusted: _flow.state.flags['trustedScan'] ?? true,
-        onChange: () => _flow.setValue(step.id, _flow.state.value(step.id)),
+      return Align(
+        alignment: Alignment.topCenter,
+        child: PromptConfirmValue(
+          value: _flow.state.value(step.id),
+          source: _flow.state.sourceOf(step.id),
+          mono: step.style == PromptInputStyle.mono,
+          trusted: _flow.state.flags['trustedScan'] ?? true,
+          onChange: () => _flow.setValue(step.id, _flow.state.value(step.id)),
+        ),
       );
     }
 
     if (step.id == PassportField.passportNumber ||
         step.kind == PromptStepKind.date) {
       final String stepId = step.id;
-      return PromptSlotInput(
-        key: ValueKey<String>(stepId),
-        value: _flow.state.value(stepId),
-        label: step.label ?? stepId,
-        isDate: step.kind == PromptStepKind.date,
-        hasError: _flow.currentError != null,
-        onChanged: (String value) => _flow.setValue(stepId, value),
-        onSubmitted: _onPrimary,
-        onComplete: () => _advanceWhenFilled(stepId),
+      return Align(
+        alignment: Alignment.topCenter,
+        child: PromptSlotInput(
+          key: ValueKey<String>(stepId),
+          value: _flow.state.value(stepId),
+          label: step.label ?? stepId,
+          isDate: step.kind == PromptStepKind.date,
+          hasError: _flow.currentError != null,
+          onChanged: (String value) => _flow.setValue(stepId, value),
+          onSubmitted: _onPrimary,
+          onComplete: () => _advanceWhenFilled(stepId),
+        ),
       );
     }
 
-    return switch (step.kind) {
-      PromptStepKind.choice => PromptChoiceList(
-        choices: step.choices,
-        value: _flow.state.value(step.id),
-        onChanged: (String v) => _flow.setValue(step.id, v),
-      ),
-      _ => PromptTextInput(
-        step: step,
-        value: _flow.state.value(step.id),
-        hasError: _flow.currentError != null,
-        onChanged: (String v) => _flow.setValue(step.id, v),
-        onSubmitted: _onPrimary,
-      ),
-    };
-  }
-
-  /// How to supply the details — never *whether* to read the chip.
-  ///
-  /// On an e-passport the read always follows, so offering it here as a third
-  /// option was wrong: it made the document's whole point look optional, and
-  /// sent the user through a longer set of questions to reach it.
-  Widget _methodStep() {
-    final bool chip = widget.kind == PassportKind.ePassport;
-
-    return Column(
-      children: <Widget>[
-        PromptOptionTile(
-          title: 'Scan the photo page',
-          subtitle: chip
-              ? 'Camera — reads what the chip needs to unlock'
-              : 'Camera — reads the machine-readable zone',
-          icon: Icons.document_scanner_rounded,
-          emphasis: true,
-          onTap: () => _choosePath(PromptPath.scan),
+    return Align(
+      alignment: Alignment.topCenter,
+      child: switch (step.kind) {
+        PromptStepKind.choice => PromptChoiceList(
+          choices: step.choices,
+          value: _flow.state.value(step.id),
+          onChanged: (String v) => _flow.setValue(step.id, v),
         ),
-        PromptOptionTile(
-          title: 'Type it in',
-          subtitle: chip
-              ? 'Three details, then hold it to your phone'
-              : 'Enter the details yourself',
-          icon: Icons.keyboard_rounded,
-          onTap: () => _choosePath(PromptPath.manual),
+        _ => PromptTextInput(
+          step: step,
+          value: _flow.state.value(step.id),
+          hasError: _flow.currentError != null,
+          onChanged: (String v) => _flow.setValue(step.id, v),
+          onSubmitted: _onPrimary,
         ),
-      ],
+      },
     );
   }
 
-  Widget _reviewStep() {
-    final PromptFlowState s = _flow.state;
+  static const List<String> _months = <String>[
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
 
-    PromptReviewRow row(String id, String label) {
-      final String value = s.value(id);
-      return PromptReviewRow(
-        stepId: id,
-        label: label,
-        value: value,
-        source: s.sourceOf(id),
-        missing: value.trim().isEmpty,
-      );
-    }
-
-    return PromptReviewCard(
-      chipVerified: s.flag(PassportFlag.chipRead),
-      onEdit: (String stepId) =>
-          _flow.jumpTo(stepId, returnTo: PassportField.review),
-      rows: <PromptReviewRow>[
-        row(PassportField.name, 'Name'),
-        row(PassportField.passportNumber, 'Number'),
-        row(PassportField.dateOfBirth, 'Date of birth'),
-        row(PassportField.expiryDate, 'Expires'),
-        row(PassportField.nationality, 'Nationality'),
-        row(PassportField.gender, 'Sex'),
-      ],
-    );
+  /// 1990-01-31 as 31 Jan 1990; anything else as it is.
+  static String _date(String iso) {
+    final RegExpMatch? m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(iso);
+    if (m == null) return iso;
+    final int month = int.parse(m.group(2)!);
+    if (month < 1 || month > 12) return iso;
+    return '${int.parse(m.group(3)!)} ${_months[month - 1]} ${m.group(1)}';
   }
 
-  // ── Footer wiring ──────────────────────────────────────────────────────────
-
-  String get _primaryLabel {
-    final PromptStep step = _flow.current;
-    if (step.id == PassportField.review) return 'Save to wallet';
-    if (step.id == PassportField.nfcRead) {
-      return switch (_nfcPhase) {
-        NfcPhase.failed => _labelFor(_nfcFailure?.primary),
-        NfcPhase.success => 'Continue',
-        NfcPhase.waiting || NfcPhase.reading => 'Cancel',
-        NfcPhase.idle => 'Scan now',
-      };
-    }
-    if (_flow.isConfirming) return "Yes, that's right";
-    return 'Next';
-  }
-
-  static String _labelFor(NfcRecovery? action) => switch (action) {
-    NfcRecovery.retry => 'Try again',
-    NfcRecovery.fixDetails => 'Check my details',
-    NfcRecovery.continueWithout => 'Continue without the chip',
-    NfcRecovery.openSettings => 'Open settings',
-    _ => 'Continue',
+  static String _sex(String code) => switch (code) {
+    'M' => 'Male',
+    'F' => 'Female',
+    'X' => 'Unspecified',
+    _ => code,
   };
 
-  String? get _secondaryLabel {
-    final PromptStep step = _flow.current;
-    if (step.id == PassportField.method) return null;
-    if (step.id == PassportField.nfcRead) {
-      if (_nfcPhase == NfcPhase.failed) {
-        final NfcRecovery? second = _nfcFailure?.secondary;
-        return second == null || second == NfcRecovery.none
-            ? null
-            : _labelFor(second);
-      }
-      return _nfcPhase == NfcPhase.idle ? 'Skip the chip' : null;
-    }
-    if (step.skippable && !_flow.isConfirming) return 'Skip for now';
-    return null;
-  }
+  static String _labelFor(NfcRecovery? action) => switch (action) {
+    NfcRecovery.retry => 'Try Again',
+    NfcRecovery.fixDetails => 'Check My Details',
+    NfcRecovery.continueWithout => 'Continue Without the Chip',
+    NfcRecovery.openSettings => 'Open Settings',
+    _ => 'Continue',
+  };
 
   void _onSecondary() {
     if (_flow.current.id == PassportField.nfcRead) {
@@ -483,30 +652,69 @@ class _PassportPromptScreenState extends ConsumerState<PassportPromptScreen> {
     _flow.skip();
   }
 
+  /// Unwinds one step, or leaves when there is nowhere left to go.
+  ///
+  /// `Navigator.pop`, never `maybePop`: that would consult this screen's own
+  /// PopScope and re-enter the handler.
+  void _back() {
+    if (_flow.current.id == PassportField.nfcRead &&
+        (_nfcPhase == NfcPhase.waiting || _nfcPhase == NfcPhase.reading)) {
+      _nfc.stopNfcRead();
+      setState(() => _nfcPhase = NfcPhase.idle);
+    }
+    if (_flow.back()) return;
+    Navigator.of(context).pop();
+  }
+
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
       animation: _flow,
       builder: (BuildContext context, Widget? _) {
-        final String id = _flow.current.id;
-        final bool isMethod = id == PassportField.method;
-        final bool isReview = id == PassportField.review;
-
-        return PromptFlowScreen(
-          controller: _flow,
-          minimal: !isMethod && !isReview,
-          stepBuilder: _buildStep,
-          primaryLabel: _primaryLabel,
-          onPrimary: _onPrimary,
-          // The route step is chosen by tapping a tile; a CTA underneath would
-          // be a second way to do the same thing with no obvious default.
-          showPrimary: !isMethod,
-          secondaryLabel: _secondaryLabel,
-          onSecondary: _onSecondary,
-          // pop, never maybePop: maybePop re-enters the flow's own PopScope.
-          onExit: () => Navigator.of(context).pop(),
+        final _Step step = _describe();
+        return PassportSheet(
+          stage: _stage,
+          copyKey: step.key,
+          title: step.title,
+          body: step.body,
+          input: step.input,
+          inputHeight: step.inputHeight,
+          error: step.error,
+          canPop: _flow.isFirstStep,
+          onBack: _back,
+          primaryLabel: step.primary,
+          onPrimary: step.onPrimary,
+          linkLabel: step.link,
+          onLink: step.onLink,
         );
       },
     );
   }
+}
+
+/// One step as the sheet shows it.
+class _Step {
+  const _Step({
+    required this.key,
+    required this.title,
+    required this.body,
+    this.primary,
+    this.onPrimary,
+    this.input,
+    this.inputHeight = 0,
+    this.error,
+    this.link,
+    this.onLink,
+  });
+
+  final String key;
+  final String title;
+  final List<SheetRun> body;
+  final Widget? input;
+  final double inputHeight;
+  final String? error;
+  final String? primary;
+  final VoidCallback? onPrimary;
+  final String? link;
+  final VoidCallback? onLink;
 }

@@ -48,20 +48,15 @@ class WalletBackdrop extends StatefulWidget {
 /// the tab tint stay on the raw signal, because those follow a finger and have
 /// to land on the frame the finger is on.
 class _DriftClock extends ChangeNotifier {
-  _DriftClock(this.period)
-    : _steps = math.max(1, (period.inMilliseconds * _hz) ~/ 1000);
-
   static const int _hz = 20;
-
-  final Duration period;
-
-  /// Ticks per loop; the drift advances one step per tick.
-  final int _steps;
+  static const int _ambientSteps = 14 * _hz;
+  static const int _deepSteps = 30 * _hz;
   int _step = 0;
   Timer? _timer;
 
-  /// Progress through the loop, 0 to 1, in whole steps.
-  double get value => _step / _steps;
+  // Both loops advance on the same tick, with a single frame request.
+  double get ambient => (_step % _ambientSteps) / _ambientSteps;
+  double get deep => (_step % _deepSteps) / _deepSteps;
 
   void start() {
     _timer ??= Timer.periodic(
@@ -86,7 +81,7 @@ class _DriftClock extends ChangeNotifier {
   }
 
   void _tick() {
-    _step = (_step + 1) % _steps;
+    _step++;
     notifyListeners();
   }
 
@@ -98,10 +93,9 @@ class _DriftClock extends ChangeNotifier {
 }
 
 class _WalletBackdropState extends State<WalletBackdrop>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   late AnimationController _colorCtrl;
-  final _DriftClock _ambientClock = _DriftClock(const Duration(seconds: 14));
-  final _DriftClock _deepClock = _DriftClock(const Duration(seconds: 30));
+  final _DriftClock _drift = _DriftClock();
 
   /// Mirrors [TickerMode], which the dashboard uses to mute the backdrop while
   /// Settings or the weather drawer covers it. Timers do not see it on their
@@ -117,6 +111,7 @@ class _WalletBackdropState extends State<WalletBackdrop>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _colorCtrl = AnimationController(
       vsync: this,
       duration: stepSwitchDuration,
@@ -142,31 +137,32 @@ class _WalletBackdropState extends State<WalletBackdrop>
       _tickerMode?.removeListener(_syncDrift);
       _tickerMode = tickerMode..addListener(_syncDrift);
     }
-    // Reduced motion freezes the wash rather than slowing it. Both clocks stay
-    // at 0, which is the composition the first frame already paints — the
-    // tickers only start 480ms in — so the still image is not a new look.
+    // Reduced motion keeps both loops at the initial composition.
     final bool reduced = MediaQuery.disableAnimationsOf(context);
     if (reduced == _reducedMotion) return;
     _reducedMotion = reduced;
     if (reduced) {
-      _ambientClock.reset();
-      _deepClock.reset();
+      _drift.reset();
     } else {
       _syncDrift();
     }
   }
 
-  /// Runs the drift when it is wanted, motion is allowed and the backdrop is
-  /// not muted; pauses it otherwise.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) => _syncDrift();
+
+  // Unlike a ticker, a periodic timer keeps waking up in the background.
   void _syncDrift() {
+    final state = WidgetsBinding.instance.lifecycleState;
     final bool run =
-        _driftWanted && !_reducedMotion && (_tickerMode?.value.enabled ?? true);
+        _driftWanted &&
+        !_reducedMotion &&
+        (state == null || state == AppLifecycleState.resumed) &&
+        (_tickerMode?.value.enabled ?? true);
     if (run) {
-      _ambientClock.start();
-      _deepClock.start();
+      _drift.start();
     } else {
-      _ambientClock.stop();
-      _deepClock.stop();
+      _drift.stop();
     }
   }
 
@@ -182,66 +178,30 @@ class _WalletBackdropState extends State<WalletBackdrop>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _driftTimer?.cancel();
     _tickerMode?.removeListener(_syncDrift);
-    _ambientClock.dispose();
-    _deepClock.dispose();
+    _drift.dispose();
     _colorCtrl.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final listenables = <Listenable>[
-      _ambientClock,
-      _deepClock,
-      widget.tabAnimation ?? _colorCtrl,
-      widget.pageNotifier,
-    ];
-    if (widget.tiltNotifier != null) {
-      listenables.add(widget.tiltNotifier!);
-    }
-
+    final theme = Theme.of(context);
     return SizedBox.expand(
       child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: Theme.of(context).scaffoldBackgroundColor,
-        ),
+        decoration: BoxDecoration(color: theme.scaffoldBackgroundColor),
         child: RepaintBoundary(
-          child: AnimatedBuilder(
-            animation: Listenable.merge(listenables),
-            builder: (context, _) {
-              final bool isDark =
-                  Theme.of(context).brightness == Brightness.dark;
-              final double ticketsMix =
-                  (widget.tabAnimation?.value ?? _colorCtrl.value).clamp(
-                    0.0,
-                    1.0,
-                  );
-              final WalletPalette palette = WalletPalette.blended(
-                items: widget.items,
-                page: widget.pageNotifier.value,
-                ticketsMix: ticketsMix,
-              );
-
-              return CustomPaint(
-                painter: AppleCardGradientPainter(
-                  isDark: isDark,
-                  ambientProgress: _ambientClock.value,
-                  deepProgress: _deepClock.value,
-                  ticketsMix: ticketsMix,
-                  palette: palette,
-                  items: widget.items,
-                  page: widget.pageNotifier.value,
-                  tilt: widget.tiltNotifier?.value ?? Offset.zero,
-                  isDragging: widget.tiltNotifier?.dragging ?? false,
-                  focusSignature: WalletPalette.focusSignature(
-                    widget.items,
-                    widget.pageNotifier.value,
-                  ),
-                ),
-              );
-            },
+          child: CustomPaint(
+            painter: _WalletGradientPainter(
+              isDark: theme.brightness == Brightness.dark,
+              drift: _drift,
+              tab: widget.tabAnimation ?? _colorCtrl,
+              items: widget.items,
+              pageNotifier: widget.pageNotifier,
+              tiltNotifier: widget.tiltNotifier,
+            ),
           ),
         ),
       ),
@@ -249,63 +209,81 @@ class _WalletBackdropState extends State<WalletBackdrop>
   }
 }
 
-class AppleCardGradientPainter extends CustomPainter {
-  AppleCardGradientPainter({
+class _WalletGradientPainter extends CustomPainter {
+  _WalletGradientPainter({
     required this.isDark,
-    required this.ambientProgress,
-    required this.deepProgress,
-    required this.ticketsMix,
-    required this.palette,
+    required this.drift,
+    required this.tab,
     required this.items,
-    required this.page,
-    required this.tilt,
-    required this.isDragging,
-    required this.focusSignature,
-  });
+    required this.pageNotifier,
+    required this.tiltNotifier,
+  }) : super(
+         repaint: Listenable.merge([drift, tab, pageNotifier, tiltNotifier]),
+       );
 
   final bool isDark;
-  final double ambientProgress;
-  final double deepProgress;
-  final double ticketsMix;
-  final WalletPalette palette;
+  final _DriftClock drift;
+  final Animation<double> tab;
   final List<Object> items;
-  final double page;
-  final Offset tilt;
-  final bool isDragging;
-  final String focusSignature;
+  final ValueListenable<double> pageNotifier;
+  final WalletBackdropTilt? tiltNotifier;
 
-  /// The scene is drawn at this fraction of logical resolution and scaled up.
-  ///
-  /// It is six orbs blurred across hundreds of pixels plus a radial vignette,
-  /// with no edge sharper than the blur, so a half-resolution image scaled up
-  /// is indistinguishable from the full one. At full resolution the blurs were
-  /// the single largest raster cost in the app: on a 120Hz phone the wallet
-  /// rasterised in ~10ms a frame with them and ~4ms without, against an 8.3ms
-  /// budget, which is what made tab switches and swipes stutter.
-  static const double _sceneScale = 0.5;
+  // Page and tab motion change the palette. Idle drift and tilt reuse it.
+  double? _lastPage;
+  double? _lastMix;
+  late WalletPalette _palette;
+  late Color _analogousPlus;
+  late Color _analogousMinus;
+
+  // Cached vignette shader & reusable Paint instances avoid per-frame
+  // PictureRecorder / toImageSync GPU stalls and MaskFilter blur passes.
+  Size? _vignetteSize;
+  bool? _vignetteDark;
+  Paint? _vignettePaint;
+  final Paint _basePaint = Paint();
+  final Paint _orbPaint = Paint();
+
+  // Smooth Gaussian-like radial falloff stops matching a blurred disk without
+  // executing 6 offscreen MaskFilter.blur passes or picture.toImageSync().
+  static const List<double> _orbStops = <double>[
+    0.0,
+    0.26,
+    0.50,
+    0.72,
+    0.88,
+    1.0,
+  ];
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
-    final int iw = math.max(1, (size.width * _sceneScale).ceil());
-    final int ih = math.max(1, (size.height * _sceneScale).ceil());
-    final ui.PictureRecorder recorder = ui.PictureRecorder();
-    final Canvas scene = Canvas(recorder)..scale(_sceneScale);
-    _paintScene(scene, size);
-    final ui.Picture picture = recorder.endRecording();
-    final ui.Image image = picture.toImageSync(iw, ih);
-    picture.dispose();
-    canvas.drawImageRect(
-      image,
-      Rect.fromLTWH(0, 0, iw.toDouble(), ih.toDouble()),
-      Offset.zero & size,
-      Paint()..filterQuality = FilterQuality.medium,
-    );
-    // The recorded frame holds its own reference.
-    image.dispose();
+    _paintScene(canvas, size);
   }
 
   void _paintScene(Canvas canvas, Size size) {
+    final page = pageNotifier.value;
+    final ticketsMix = tab.value.clamp(0.0, 1.0);
+    if (_lastPage != page || _lastMix != ticketsMix) {
+      _palette = WalletPalette.blended(
+        items: items,
+        page: page,
+        ticketsMix: ticketsMix,
+      );
+      final HSLColor hslPrimary = HSLColor.fromColor(_palette.primary);
+      _analogousPlus = hslPrimary
+          .withHue((hslPrimary.hue + 40) % 360)
+          .toColor();
+      _analogousMinus = hslPrimary
+          .withHue((hslPrimary.hue - 40 + 360) % 360)
+          .toColor();
+      _lastPage = page;
+      _lastMix = ticketsMix;
+    }
+    final palette = _palette;
+    final ambientProgress = drift.ambient;
+    final deepProgress = drift.deep;
+    final tilt = tiltNotifier?.value ?? Offset.zero;
+    final isDragging = tiltNotifier?.dragging ?? false;
     final double w = size.width;
     final double h = size.height;
 
@@ -316,13 +294,12 @@ class AppleCardGradientPainter extends CustomPainter {
       isDark ? Brightness.dark : Brightness.light,
     );
     final double tintStrength = isDark ? 0.08 : 0.05;
-    final Paint basePaint = Paint()
-      ..color = Color.lerp(
-        neutralBase,
-        palette.ambientTint(isDark: isDark),
-        tintStrength,
-      )!;
-    canvas.drawRect(Offset.zero & size, basePaint);
+    _basePaint.color = Color.lerp(
+      neutralBase,
+      palette.ambientTint(isDark: isDark),
+      tintStrength,
+    )!;
+    canvas.drawRect(Offset.zero & size, _basePaint);
 
     // Global strength of the halo. Tuned so the focused card is clearly the
     // most saturated thing on screen.
@@ -335,10 +312,26 @@ class AppleCardGradientPainter extends CustomPainter {
       double radius, {
       double blurFactor = 0.8,
     }) {
-      final Paint paint = Paint()
-        ..color = color.withValues(alpha: color.a * halo)
-        ..maskFilter = MaskFilter.blur(BlurStyle.normal, radius * blurFactor);
-      canvas.drawCircle(Offset(cx, cy), radius, paint);
+      final double alpha = color.a * halo;
+      if (alpha <= 0.001) return;
+      // Analytical radial falloff matching a disk convolved with a Gaussian
+      // of sigma = radius * blurFactor, in 1 GPU draw call with 0 blur passes.
+      final double outer = radius * (1.0 + blurFactor * 1.45);
+      final Offset center = Offset(cx, cy);
+      _orbPaint.shader = ui.Gradient.radial(
+        center,
+        outer,
+        <Color>[
+          color.withValues(alpha: alpha * 0.92),
+          color.withValues(alpha: alpha * 0.72),
+          color.withValues(alpha: alpha * 0.42),
+          color.withValues(alpha: alpha * 0.18),
+          color.withValues(alpha: alpha * 0.05),
+          color.withValues(alpha: 0.0),
+        ],
+        _orbStops,
+      );
+      canvas.drawCircle(center, outer, _orbPaint);
     }
 
     final double scrollT = items.isEmpty
@@ -348,13 +341,8 @@ class AppleCardGradientPainter extends CustomPainter {
     final double parallaxX = _lerp(-w * 0.04, w * 0.04, scrollT);
     final double breathe = 1 + 0.06 * math.sin(ambientProgress * math.pi * 2);
 
-    final HSLColor hslPrimary = HSLColor.fromColor(palette.primary);
-    final Color analogousPlus = hslPrimary
-        .withHue((hslPrimary.hue + 40) % 360)
-        .toColor();
-    final Color analogousMinus = hslPrimary
-        .withHue((hslPrimary.hue - 40 + 360) % 360)
-        .toColor();
+    final Color analogousPlus = _analogousPlus;
+    final Color analogousMinus = _analogousMinus;
 
     // Deep slow layer — depth without clutter.
     final double deepT = deepProgress * math.pi * 2;
@@ -392,7 +380,7 @@ class AppleCardGradientPainter extends CustomPainter {
     );
 
     // Focus orb — scroll-weighted primary glow.
-    final double focusStrength = _focusIntensity();
+    final double focusStrength = _focusIntensity(page);
     drawOrb(
       palette.primary.withValues(alpha: (isDark ? 0.14 : 0.20) * focusStrength),
       w * 0.5 + parallaxX,
@@ -420,22 +408,28 @@ class AppleCardGradientPainter extends CustomPainter {
       );
     }
 
-    // Soft vignette for depth.
-    final Rect vignetteRect = Offset.zero & size;
-    final Paint vignette = Paint()
-      ..shader = RadialGradient(
-        center: Alignment.center,
-        radius: 1.05,
-        colors: [
-          Colors.transparent,
-          Colors.black.withValues(alpha: isDark ? 0.28 : 0.0),
-        ],
-        stops: const [0.55, 1.0],
-      ).createShader(vignetteRect);
-    canvas.drawRect(vignetteRect, vignette);
+    // Soft vignette for depth (dark mode only; light mode is 0 alpha).
+    if (isDark) {
+      final Rect vignetteRect = Offset.zero & size;
+      if (_vignetteSize != size || _vignetteDark != isDark || _vignettePaint == null) {
+        _vignetteSize = size;
+        _vignetteDark = isDark;
+        _vignettePaint = Paint()
+          ..shader = RadialGradient(
+            center: Alignment.center,
+            radius: 1.05,
+            colors: [
+              Colors.transparent,
+              Colors.black.withValues(alpha: 0.28),
+            ],
+            stops: const [0.55, 1.0],
+          ).createShader(vignetteRect);
+      }
+      canvas.drawRect(vignetteRect, _vignettePaint!);
+    }
   }
 
-  double _focusIntensity() {
+  double _focusIntensity(double page) {
     if (items.isEmpty) return 1;
     final int nearest = page.round().clamp(0, items.length - 1);
     final double distance = (page - nearest).abs();
@@ -445,14 +439,11 @@ class AppleCardGradientPainter extends CustomPainter {
   double _lerp(double a, double b, double t) => a + (b - a) * t;
 
   @override
-  bool shouldRepaint(covariant AppleCardGradientPainter old) =>
-      old.ambientProgress != ambientProgress ||
-      old.deepProgress != deepProgress ||
-      old.ticketsMix != ticketsMix ||
-      old.page != page ||
+  bool shouldRepaint(covariant _WalletGradientPainter old) =>
+      old.drift != drift ||
+      old.tab != tab ||
+      old.pageNotifier != pageNotifier ||
       old.isDark != isDark ||
-      old.tilt != tilt ||
-      old.isDragging != isDragging ||
-      old.focusSignature != focusSignature ||
-      old.palette.primary != palette.primary;
+      old.tiltNotifier != tiltNotifier ||
+      old.items != items;
 }

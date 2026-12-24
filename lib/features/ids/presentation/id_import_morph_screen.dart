@@ -231,7 +231,12 @@ class _IdImportMorphScreenState extends State<IdImportMorphScreen> {
                             ? Column(
                                 children: <Widget>[
                                   if (doc.holderName.isNotEmpty)
-                                    _row('Holder name', doc.holderName, ink, muted),
+                                    _row(
+                                      'Holder name',
+                                      doc.holderName,
+                                      ink,
+                                      muted,
+                                    ),
                                   if (doc.holderName.isNotEmpty &&
                                       doc.documentNumber.isNotEmpty)
                                     Divider(color: divider, height: 22),

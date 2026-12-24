@@ -74,12 +74,11 @@ class TrashController extends StateNotifier<TrashState> {
       _readForStartup(_cardsKey),
     ]);
     if (!mounted) return;
-    final passports = await decodeStoredRecords(
-      lists[0],
-      decodePassportRecords,
-    );
-    final ids = await decodeStoredRecords(lists[1], decodeIdRecords);
-    final cards = await decodeStoredRecords(lists[2], decodePaymentCardRecords);
+    final (passports, ids, cards) = await (
+      decodeStoredRecords(lists[0], decodePassportRecords),
+      decodeStoredRecords(lists[1], decodeIdRecords),
+      decodeStoredRecords(lists[2], decodePaymentCardRecords),
+    ).wait;
     if (!mounted) return;
     if (passports.hasInvalidRecords) {
       SecureDocumentStore.markUnreadable(_passportsKey);

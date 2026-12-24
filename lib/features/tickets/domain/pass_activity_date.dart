@@ -70,7 +70,162 @@ abstract final class PassActivityDate {
 
   static final RegExp _digits = RegExp(r'^\d+$');
   static final RegExp _separators = RegExp(r'[\s,]+');
-  static final RegExp _isoDate = RegExp(r'^(\d{4})-(\d{2})-(\d{2})');
+  static const List<int> _daysInMonth = <int>[
+    0,
+    31,
+    28,
+    31,
+    30,
+    31,
+    30,
+    31,
+    31,
+    30,
+    31,
+    30,
+    31,
+  ];
+
+  static int _parseTwo(String s, int i) {
+    final int a = s.codeUnitAt(i) - 48;
+    final int b = s.codeUnitAt(i + 1) - 48;
+    if (a < 0 || a > 9 || b < 0 || b > 9) return -1;
+    return a * 10 + b;
+  }
+
+  static int _parseFour(String s, int i) {
+    final int a = _parseTwo(s, i);
+    final int b = _parseTwo(s, i + 2);
+    if (a < 0 || b < 0) return -1;
+    return a * 100 + b;
+  }
+
+  static bool _isValidYmd(int y, int m, int d) {
+    if (m < 1 || m > 12 || d < 1) return false;
+    var maxDay = _daysInMonth[m];
+    if (m == 2 && (y % 4 == 0 && (y % 100 != 0 || y % 400 == 0))) {
+      maxDay = 29;
+    }
+    return d <= maxDay;
+  }
+
+  /// Fast zero-regex parser for standard ISO-8601 strings like
+  /// `2030-01-02T18:30:00Z`, `2030-01-02T18:30:00.000Z`,
+  /// `2030-01-02T18:30:00+05:30`, or `2030-01-02`.
+  /// Returns `(parsed, handled)` where `handled == false` falls back to
+  /// `DateTime.tryParse` for exotic formats.
+  static (DateTime?, bool) _tryParseFastIso(String s, {required bool toLocal}) {
+    final int len = s.length;
+    if (len < 10 || s.codeUnitAt(4) != 45 || s.codeUnitAt(7) != 45) {
+      return (null, false);
+    }
+    final int y = _parseFour(s, 0);
+    final int mo = _parseTwo(s, 5);
+    final int d = _parseTwo(s, 8);
+    if (y < 0 || mo < 0 || d < 0) return (null, false);
+    if (!_isValidYmd(y, mo, d)) return (null, true);
+    if (len == 10) return (DateTime(y, mo, d), true);
+
+    final int sep = s.codeUnitAt(10);
+    if (sep != 84 && sep != 116 && sep != 32) return (null, false);
+    if (len < 16 || s.codeUnitAt(13) != 58) return (null, false);
+    final int h = _parseTwo(s, 11);
+    final int mi = _parseTwo(s, 14);
+    if (h < 0 || h > 23 || mi < 0 || mi > 59) return (null, false);
+
+    var idx = 16;
+    var sec = 0;
+    var ms = 0;
+    var us = 0;
+    if (idx < len && s.codeUnitAt(idx) == 58) {
+      if (idx + 3 > len) return (null, false);
+      sec = _parseTwo(s, idx + 1);
+      if (sec < 0 || sec > 59) return (null, false);
+      idx += 3;
+      if (idx < len && (s.codeUnitAt(idx) == 46 || s.codeUnitAt(idx) == 44)) {
+        idx++;
+        final int fracStart = idx;
+        var frac = 0;
+        var digits = 0;
+        while (idx < len) {
+          final int c = s.codeUnitAt(idx) - 48;
+          if (c < 0 || c > 9) break;
+          if (digits < 6) {
+            frac = frac * 10 + c;
+            digits++;
+          }
+          idx++;
+        }
+        if (idx == fracStart) return (null, false);
+        while (digits < 6) {
+          frac *= 10;
+          digits++;
+        }
+        ms = frac ~/ 1000;
+        us = frac % 1000;
+      }
+    }
+
+    if (idx == len) {
+      return (DateTime(y, mo, d, h, mi, sec, ms, us), true);
+    }
+    final int tzChar = s.codeUnitAt(idx);
+    if ((tzChar == 90 || tzChar == 122) && idx + 1 == len) {
+      final dt = DateTime.utc(y, mo, d, h, mi, sec, ms, us);
+      return (toLocal ? dt.toLocal() : dt, true);
+    }
+    if (tzChar == 43 || tzChar == 45) {
+      final int sign = tzChar == 45 ? -1 : 1;
+      final int rem = len - idx - 1;
+      int oh;
+      int om = 0;
+      if (rem == 2) {
+        oh = _parseTwo(s, idx + 1);
+      } else if (rem == 4) {
+        oh = _parseTwo(s, idx + 1);
+        om = _parseTwo(s, idx + 3);
+      } else if (rem == 5 && s.codeUnitAt(idx + 3) == 58) {
+        oh = _parseTwo(s, idx + 1);
+        om = _parseTwo(s, idx + 4);
+      } else {
+        return (null, false);
+      }
+      if (oh < 0 || oh > 23 || om < 0 || om > 59) return (null, false);
+      final int offsetMinutes = sign * (oh * 60 + om);
+      final dt = DateTime.utc(y, mo, d, h, mi - offsetMinutes, sec, ms, us);
+      return (toLocal ? dt.toLocal() : dt, true);
+    }
+    return (null, false);
+  }
+
+  /// Parses an ISO 8601 instant keeping UTC when an offset/Z is present,
+  /// avoiding per-item OS local timezone conversion syscalls for scheduling math.
+  static DateTime? parseInstant(String? raw) {
+    if (raw == null || raw.isEmpty) return null;
+    final String trimmed =
+        raw.codeUnitAt(0) <= 32 || raw.codeUnitAt(raw.length - 1) <= 32
+        ? raw.trim()
+        : raw;
+    if (trimmed.isEmpty) return null;
+    final (DateTime? fast, bool handled) = _tryParseFastIso(
+      trimmed,
+      toLocal: false,
+    );
+    if (handled) return fast;
+    final DateTime? iso = DateTime.tryParse(trimmed);
+    if (iso != null) {
+      if (trimmed.length >= 10 &&
+          trimmed.codeUnitAt(4) == 45 &&
+          trimmed.codeUnitAt(7) == 45) {
+        final int y = _parseFour(trimmed, 0);
+        final int m = _parseTwo(trimmed, 5);
+        final int d = _parseTwo(trimmed, 8);
+        if (y >= 0 && m >= 0 && d >= 0 && !_isValidYmd(y, m, d)) return null;
+      }
+      return iso;
+    }
+    return null;
+  }
 
   /// Best-effort activity instant for a pass, or null when nothing parses.
   ///
@@ -94,21 +249,31 @@ abstract final class PassActivityDate {
   /// Accepted display forms: `10 Jan 2024`, `03 Sep 2023`, `10 January 2024`,
   /// `Mon, 10 Feb 2025`, `Feb 10, 2025`.
   static DateTime? parse(String? raw) {
-    if (raw == null) return null;
-    final String trimmed = raw.trim();
+    if (raw == null || raw.isEmpty) return null;
+    final String trimmed =
+        raw.codeUnitAt(0) <= 32 || raw.codeUnitAt(raw.length - 1) <= 32
+        ? raw.trim()
+        : raw;
     if (trimmed.isEmpty) return null;
 
-    // ISO fields win. Convert to local: a `...T20:00:00Z` show time bucketed as
-    // UTC would land in the wrong month for a user near a month boundary.
+    // Fast path for standard ISO-8601 timestamps without RegExp or probe DateTime.
+    final (DateTime? fast, bool handled) = _tryParseFastIso(
+      trimmed,
+      toLocal: true,
+    );
+    if (handled) return fast;
+
+    // Fallback ISO parser for non-standard DateTime.tryParse formats.
     final DateTime? iso = DateTime.tryParse(trimmed);
     if (iso != null) {
-      // DateTime.parse rolls overflow dates over silently, so '2024-02-31'
-      // comes back as 2 Mar 2024 and files the pass under the wrong month.
-      // Round-trip the literal calendar fields rather than the parsed value:
-      // a UTC offset can legitimately move `...T01:00:00+05:30` onto the
-      // previous day, and that is not the failure being caught here.
-      final Match? ymd = _isoDate.firstMatch(trimmed);
-      if (ymd != null && !_isRealDate(ymd)) return null;
+      if (trimmed.length >= 10 &&
+          trimmed.codeUnitAt(4) == 45 &&
+          trimmed.codeUnitAt(7) == 45) {
+        final int y = _parseFour(trimmed, 0);
+        final int m = _parseTwo(trimmed, 5);
+        final int d = _parseTwo(trimmed, 8);
+        if (y >= 0 && m >= 0 && d >= 0 && !_isValidYmd(y, m, d)) return null;
+      }
       return iso.toLocal();
     }
 
@@ -141,15 +306,6 @@ abstract final class PassActivityDate {
   /// Full day label, e.g. "10 Jan 2024".
   static String dayLabel(DateTime date) =>
       '${date.day} ${_monthsShort[date.month - 1]} ${date.year}';
-
-  /// True when the `YYYY-MM-DD` fields in [ymd] name a day that exists.
-  static bool _isRealDate(Match ymd) {
-    final int y = int.parse(ymd.group(1)!);
-    final int m = int.parse(ymd.group(2)!);
-    final int d = int.parse(ymd.group(3)!);
-    final DateTime probe = DateTime.utc(y, m, d);
-    return probe.year == y && probe.month == m && probe.day == d;
-  }
 
   static bool _isWeekday(String token) {
     if (token.length < 3) return false;

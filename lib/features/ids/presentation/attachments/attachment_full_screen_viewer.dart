@@ -56,14 +56,15 @@ class _AttachmentFullScreenViewerState extends State<AttachmentFullScreenViewer>
     // Resolve bytes once on initialization to avoid re-decrypting on every frame.
     _bytesFuture = _loadBytes();
     _transformationController = TransformationController();
-    _animationController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 200),
-    )..addListener(() {
-        if (_animation != null) {
-          _transformationController.value = _animation!.value;
-        }
-      });
+    _animationController =
+        AnimationController(
+          vsync: this,
+          duration: const Duration(milliseconds: 200),
+        )..addListener(() {
+          if (_animation != null) {
+            _transformationController.value = _animation!.value;
+          }
+        });
   }
 
   Future<Uint8List?> _loadBytes() async {
@@ -110,14 +111,8 @@ class _AttachmentFullScreenViewerState extends State<AttachmentFullScreenViewer>
         ..scaleByDouble(zoom, zoom, 1.0, 1.0);
     }
 
-    _animation = Matrix4Tween(
-      begin: currentMatrix,
-      end: endMatrix,
-    ).animate(
-      CurvedAnimation(
-        parent: _animationController,
-        curve: Curves.easeOutCubic,
-      ),
+    _animation = Matrix4Tween(begin: currentMatrix, end: endMatrix).animate(
+      CurvedAnimation(parent: _animationController, curve: Curves.easeOutCubic),
     );
     _animationController.forward(from: 0.0);
   }

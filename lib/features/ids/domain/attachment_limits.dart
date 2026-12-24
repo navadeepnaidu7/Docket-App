@@ -10,12 +10,7 @@ const int kMaxPdfAttachments = 1;
 const int kMaxAttachmentSizeBytes = 25 * 1024 * 1024;
 
 /// Reasons why an attachment operation might be rejected.
-enum AttachRejection {
-  limitReached,
-  unsupportedType,
-  tooLarge,
-  ioError,
-}
+enum AttachRejection { limitReached, unsupportedType, tooLarge, ioError }
 
 /// Outcome of an attachment operation.
 ///
@@ -81,14 +76,16 @@ AttachRejection? rejectionFor({
   }
 
   if (incoming == IdAttachmentKind.image) {
-    final imageCount =
-        existing.where((a) => a.kind == IdAttachmentKind.image).length;
+    final imageCount = existing
+        .where((a) => a.kind == IdAttachmentKind.image)
+        .length;
     if (imageCount >= kMaxImageAttachments) {
       return AttachRejection.limitReached;
     }
   } else if (incoming == IdAttachmentKind.pdf) {
-    final pdfCount =
-        existing.where((a) => a.kind == IdAttachmentKind.pdf).length;
+    final pdfCount = existing
+        .where((a) => a.kind == IdAttachmentKind.pdf)
+        .length;
     if (pdfCount >= kMaxPdfAttachments) {
       return AttachRejection.limitReached;
     }

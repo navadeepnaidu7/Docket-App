@@ -980,39 +980,25 @@ class _ScanMorphStageState extends State<ScanMorphStage>
               child: _buildViewfinderChrome(context, docRect),
             ),
 
-          // Quiet status caption below the document during scan & async extraction.
+          // Quiet Apple-style status caption below the document during scan & async extraction.
           if (isScanning &&
               !capturingLockedScan &&
               widget.scanningStatusText != null &&
               widget.scanningStatusText!.isNotEmpty)
             Positioned(
-              left: 24,
-              right: 24,
+              left: 28,
+              right: 28,
               top: docRect.bottom + 28,
-              child: Center(
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 220),
-                  child: Container(
-                    key: ValueKey<String>(widget.scanningStatusText!),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 7,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.08),
-                      borderRadius: BorderRadius.circular(AppTheme.radiusPill),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.14),
-                      ),
-                    ),
-                    child: Text(
-                      widget.scanningStatusText!,
-                      style: AppFonts.ui(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                        color: Colors.white.withValues(alpha: 0.86),
-                      ),
-                    ),
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                child: Text(
+                  widget.scanningStatusText!,
+                  key: ValueKey<String>(widget.scanningStatusText!),
+                  textAlign: TextAlign.center,
+                  style: AppFonts.ui(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w500,
+                    color: Colors.white.withValues(alpha: 0.84),
                   ),
                 ),
               ),
@@ -1050,71 +1036,33 @@ class _ScanMorphStageState extends State<ScanMorphStage>
           ),
         ),
 
-        // Top bar + detected badge (aligned topCenter so pan/pinch inside
-        // docRect is never blocked by the header).
+        // Top bar + detected status pinned strictly to top safe area.
         if (widget.showViewfinderTopBar)
-          Align(
-            alignment: Alignment.topCenter,
-            child: SafeArea(
-              bottom: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Row(
-                      children: <Widget>[
-                        ScannerGlassButton(
-                          icon: Icons.close_rounded,
-                          onTap: widget.onClose ?? () {},
-                        ),
-                        Expanded(
-                          child: Center(
-                            child: Text(
-                              widget.viewfinderTitle,
-                              style: AppFonts.ui(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 44),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        Container(
-                          width: 7,
-                          height: 7,
-                          decoration: const BoxDecoration(
-                            color: AppTheme.success,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 7),
-                        Text(
-                          widget.viewfinderBadge,
-                          style: AppFonts.ui(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                            color: Colors.white.withValues(alpha: 0.78),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                ScannerTopBar(
+                  title: widget.viewfinderTitle,
+                  onBack: widget.onClose ?? () {},
                 ),
-              ),
+                const SizedBox(height: 12),
+                ScannerStatusPill(
+                  text: widget.viewfinderBadge,
+                  locked: true,
+                ),
+              ],
             ),
           ),
 
         // Bottom shutter control bar.
-        Align(
-          alignment: Alignment.bottomCenter,
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
           child: SafeArea(
             top: false,
             child: Padding(
@@ -1135,23 +1083,15 @@ class _ScanMorphStageState extends State<ScanMorphStage>
                       waitForExternalReady: widget.waitForExternalReady,
                     ),
                   ),
-                  Container(
+                  SizedBox(
                     width: 68,
-                    height: 34,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(AppTheme.radiusPill),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.14),
-                      ),
-                    ),
                     child: Text(
                       'Auto',
+                      textAlign: TextAlign.right,
                       style: AppFonts.ui(
-                        fontSize: 13,
+                        fontSize: 13.5,
                         fontWeight: FontWeight.w500,
-                        color: Colors.white.withValues(alpha: 0.9),
+                        color: Colors.white.withValues(alpha: 0.72),
                       ),
                     ),
                   ),

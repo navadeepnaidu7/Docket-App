@@ -173,10 +173,12 @@ class _IdDocumentScreenState extends ConsumerState<IdDocumentScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final document = ref
-        .watch(idListProvider)
-        .where((d) => d.id == widget.documentId)
-        .firstOrNull;
+    ref.watch(attachmentPreviewSessionProvider(widget.documentId));
+    final document = ref.watch(
+      idListProvider.select(
+        (docs) => docs.where((d) => d.id == widget.documentId).firstOrNull,
+      ),
+    );
     if (document == null) {
       return Scaffold(
         appBar: AppBar(),

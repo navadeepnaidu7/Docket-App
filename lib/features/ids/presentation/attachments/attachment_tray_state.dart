@@ -41,8 +41,7 @@ class AttachmentTrayLayout {
   static bool shouldShowSwipeHint({
     required int attachmentCount,
     required double availableHeight,
-  }) =>
-      attachmentCount > 1 && !isCompact(availableHeight);
+  }) => attachmentCount > 1 && !isCompact(availableHeight);
 
   /// Total height of everything in the column except the hero.
   static double chromeHeight({
@@ -72,7 +71,8 @@ class AttachmentTrayLayout {
     final double ceiling = isCompact(availableHeight)
         ? compactHeroHeight
         : standardHeroHeight;
-    final double free = availableHeight -
+    final double free =
+        availableHeight -
         chromeHeight(
           attachmentCount: attachmentCount,
           availableHeight: availableHeight,

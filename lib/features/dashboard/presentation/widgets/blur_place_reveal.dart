@@ -25,11 +25,7 @@ class BlurPlaceReveal extends StatelessWidget {
   final Alignment alignment;
   final Curve curve;
 
-  static double _segmentRaw(
-    double value,
-    double start,
-    double end,
-  ) {
+  static double _segmentRaw(double value, double start, double end) {
     if (end <= start) return value >= start ? 1.0 : 0.0;
     return ((value - start) / (end - start)).clamp(0.0, 1.0);
   }
@@ -45,8 +41,9 @@ class BlurPlaceReveal extends StatelessWidget {
           intervalEnd,
         );
         final double motionT = curve.transform(raw);
-        final double opacityT = Curves.easeOut
-            .transform(((raw - 0.06) / 0.94).clamp(0.0, 1.0));
+        final double opacityT = Curves.easeOut.transform(
+          ((raw - 0.06) / 0.94).clamp(0.0, 1.0),
+        );
         final double blur = (1 - motionT) * maxBlur;
 
         return Opacity(

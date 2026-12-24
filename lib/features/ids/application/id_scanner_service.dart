@@ -140,16 +140,17 @@ class IdScannerService {
     IdScanResult result,
     Size imageSize,
   ) {
-    final targets = <String>[
-      result.documentNumber,
-      result.holderName,
-      result.dateOfBirth,
-      result.fatherName,
-      result.gender,
-    ]
-        .map(_normToken)
-        .where((String s) => s.length >= 3)
-        .toList(growable: false);
+    final targets =
+        <String>[
+              result.documentNumber,
+              result.holderName,
+              result.dateOfBirth,
+              result.fatherName,
+              result.gender,
+            ]
+            .map(_normToken)
+            .where((String s) => s.length >= 3)
+            .toList(growable: false);
 
     if (targets.isEmpty) return const <Rect>[];
 
@@ -164,15 +165,29 @@ class IdScannerService {
           if (seenTargets.contains(i)) continue;
           final String target = targets[i];
           if (normLine.contains(target) ||
-              (target.length >= 6 && normLine.length >= 5 && target.contains(normLine))) {
+              (target.length >= 6 &&
+                  normLine.length >= 5 &&
+                  target.contains(normLine))) {
             seenTargets.add(i);
             final Rect r = line.boundingBox;
             final double padX = imageSize.width * 0.012;
             final double padY = imageSize.height * 0.012;
-            final double left = ((r.left - padX) / imageSize.width).clamp(0.01, 0.98);
-            final double top = ((r.top - padY) / imageSize.height).clamp(0.01, 0.98);
-            final double right = ((r.right + padX) / imageSize.width).clamp(left + 0.02, 0.99);
-            final double bottom = ((r.bottom + padY) / imageSize.height).clamp(top + 0.02, 0.99);
+            final double left = ((r.left - padX) / imageSize.width).clamp(
+              0.01,
+              0.98,
+            );
+            final double top = ((r.top - padY) / imageSize.height).clamp(
+              0.01,
+              0.98,
+            );
+            final double right = ((r.right + padX) / imageSize.width).clamp(
+              left + 0.02,
+              0.99,
+            );
+            final double bottom = ((r.bottom + padY) / imageSize.height).clamp(
+              top + 0.02,
+              0.99,
+            );
             boxes.add(Rect.fromLTRB(left, top, right, bottom));
             break;
           }

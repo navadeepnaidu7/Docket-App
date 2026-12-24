@@ -14,6 +14,22 @@ import '../../../core/wallet/wallet_loading_provider.dart';
 import '../domain/wallet_search.dart';
 import 'widgets/wallet_row_tile.dart';
 
+/// Cached wallet search entries so lazy search indices persist across
+/// screen rebuilds and search re-opens until underlying documents/passes change.
+final walletSearchEntriesProvider = Provider<List<WalletSearchEntry>>((ref) {
+  final passports = ref.watch(passportListProvider);
+  final ids = ref.watch(idListProvider);
+  final cards = ref.watch(cardListProvider);
+  final passes = ref.watch(passListProvider.select((v) => v.valueOrNull));
+  return <WalletSearchEntry>[
+    for (final p in passports) WalletSearchEntry.document(p),
+    for (final d in ids) WalletSearchEntry.document(d),
+    for (final c in cards) WalletSearchEntry.document(c),
+    if (passes != null)
+      for (final p in passes) WalletSearchEntry.pass(p),
+  ];
+});
+
 class WalletSearchScreen extends ConsumerWidget {
   const WalletSearchScreen({
     super.key,
@@ -25,18 +41,16 @@ class WalletSearchScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final passes = ref.watch(passListProvider);
-    final entries = <WalletSearchEntry>[
-      ...ref.watch(passportListProvider).map(WalletSearchEntry.document),
-      ...ref.watch(idListProvider).map(WalletSearchEntry.document),
-      ...ref.watch(cardListProvider).map(WalletSearchEntry.document),
-      ...?passes.valueOrNull?.map(WalletSearchEntry.pass),
-    ];
+    final entries = ref.watch(walletSearchEntriesProvider);
+    final loadingPasses = ref.watch(
+      passListProvider.select((v) => v.isLoading),
+    );
+    final passesError = ref.watch(passListProvider.select((v) => v.hasError));
     return WalletSearchView(
       entries: entries,
       loadingDocuments: ref.watch(walletLoadingProvider),
-      loadingPasses: passes.isLoading,
-      passesError: passes.hasError,
+      loadingPasses: loadingPasses,
+      passesError: passesError,
       demoPasses: ref.watch(devFlagsProvider).isMockPassesActive,
       onRetry: () => ref.read(passListProvider.notifier).refresh(),
       onOpen: (entry) {
@@ -84,6 +98,23 @@ class WalletSearchView extends StatefulWidget {
 class _WalletSearchViewState extends State<WalletSearchView> {
   final _query = TextEditingController();
   WalletSearchScope _scope = WalletSearchScope.all;
+  List<WalletSearchEntry>? _lastEntries;
+  String? _lastQuery;
+  WalletSearchScope? _lastScope;
+  List<WalletSearchEntry> _cachedResults = const <WalletSearchEntry>[];
+
+  List<WalletSearchEntry> _results() {
+    final queryText = _query.text;
+    if (!identical(_lastEntries, widget.entries) ||
+        _lastQuery != queryText ||
+        _lastScope != _scope) {
+      _lastEntries = widget.entries;
+      _lastQuery = queryText;
+      _lastScope = _scope;
+      _cachedResults = searchWallet(widget.entries, queryText, _scope);
+    }
+    return _cachedResults;
+  }
 
   @override
   void dispose() {
@@ -95,7 +126,7 @@ class _WalletSearchViewState extends State<WalletSearchView> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final results = searchWallet(widget.entries, _query.text, _scope);
+    final results = _results();
     final filtering =
         _query.text.trim().isNotEmpty || _scope != WalletSearchScope.all;
     final showPasses = _scope != WalletSearchScope.documents;

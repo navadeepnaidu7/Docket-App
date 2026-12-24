@@ -78,21 +78,35 @@ class _LivingCardMaterialState extends State<LivingCardMaterial>
     _reduced = MediaQuery.disableAnimationsOf(context);
     _tickerEnabled = TickerMode.valuesOf(context).enabled;
     _currentRoute = ModalRoute.of(context)?.isCurrent ?? true;
-    final scroll = Scrollable.maybeOf(context)?.position;
+    _syncVisibilityListener();
+    _syncMotion();
+  }
+
+  void _syncVisibilityListener() {
+    // The stack already controls activity for its pinned cards. They don't
+    // need a viewport listener per face or a post-frame geometry check.
+    final scroll = widget.pinned ? null : Scrollable.maybeOf(context)?.position;
     if (_scroll != scroll) {
       _scroll?.removeListener(_updateVisibility);
       _scroll = scroll;
       _scroll?.addListener(_updateVisibility);
     }
-    _syncMotion();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _updateVisibility());
+    if (scroll == null) {
+      _visible = true;
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _updateVisibility());
+    }
   }
 
   @override
   void didUpdateWidget(LivingCardMaterial oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.pinned != oldWidget.pinned) {
+      _syncVisibilityListener();
+    } else if (_scroll != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _updateVisibility());
+    }
     _syncMotion();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _updateVisibility());
   }
 
   void _updateVisibility() {

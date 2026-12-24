@@ -438,8 +438,11 @@ String _feet(int ft) {
   return '$out ft';
 }
 
-String _article(String noun) =>
-    RegExp(r'^[AEIOU]', caseSensitive: false).hasMatch(noun) ? 'an' : 'a';
+String _article(String noun) {
+  if (noun.isEmpty) return 'a';
+  final int c = noun.codeUnitAt(0) | 32; // ASCII tolower
+  return (c == 97 || c == 101 || c == 105 || c == 111 || c == 117) ? 'an' : 'a';
+}
 
 /// The feed, newest first, with unrenderable rows dropped.
 List<FlightUpdateLine> flightUpdateFeed(FlightPass pass) {

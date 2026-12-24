@@ -64,7 +64,10 @@ class PanCardFront extends StatelessWidget {
                 child: Opacity(
                   opacity: 0.09,
                   child: RepaintBoundary(
-                    child: IdCardEmblemPng(size: IdCardEmblemSize.watermark, color: primaryText),
+                    child: IdCardEmblemPng(
+                      size: IdCardEmblemSize.watermark,
+                      color: primaryText,
+                    ),
                   ),
                 ),
               ),
@@ -110,7 +113,10 @@ class PanCardFront extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           RepaintBoundary(
-                            child: IdCardEmblemPng(size: IdCardEmblemSize.header, color: primaryText),
+                            child: IdCardEmblemPng(
+                              size: IdCardEmblemSize.header,
+                              color: primaryText,
+                            ),
                           ),
                           const SizedBox(height: 1),
                           const Text(
@@ -162,7 +168,11 @@ class PanCardFront extends StatelessWidget {
                             // Name
                             const Text(
                               'नाम / Name',
-                              style: TextStyle(color: labelText, fontSize: 7.5, fontWeight: FontWeight.w700),
+                              style: TextStyle(
+                                color: labelText,
+                                fontSize: 7.5,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                             const SizedBox(height: 1),
                             Text(
@@ -177,7 +187,11 @@ class PanCardFront extends StatelessWidget {
                             // Father's Name
                             const Text(
                               'पिता का नाम / Father\'s Name',
-                              style: TextStyle(color: labelText, fontSize: 7.5, fontWeight: FontWeight.w700),
+                              style: TextStyle(
+                                color: labelText,
+                                fontSize: 7.5,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                             const SizedBox(height: 1),
                             Text(
@@ -192,7 +206,11 @@ class PanCardFront extends StatelessWidget {
                             // DOB
                             const Text(
                               'जन्म की तारीख / Date of Birth',
-                              style: TextStyle(color: labelText, fontSize: 7.5, fontWeight: FontWeight.w700),
+                              style: TextStyle(
+                                color: labelText,
+                                fontSize: 7.5,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                             const SizedBox(height: 1),
                             Text(
@@ -207,7 +225,11 @@ class PanCardFront extends StatelessWidget {
                             // Permanent Account Number
                             const Text(
                               'स्थायी लेखा संख्या / Permanent Account Number',
-                              style: TextStyle(color: labelText, fontSize: 7.5, fontWeight: FontWeight.w700),
+                              style: TextStyle(
+                                color: labelText,
+                                fontSize: 7.5,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                             const SizedBox(height: 1),
                             Text(
@@ -300,7 +322,16 @@ class PanCardFront extends StatelessWidget {
                                       Color(0xFFBDD7EE),
                                       Color(0xFFE2F0D9),
                                     ],
-                                    stops: [0.0, 0.15, 0.3, 0.45, 0.6, 0.75, 0.9, 1.0],
+                                    stops: [
+                                      0.0,
+                                      0.15,
+                                      0.3,
+                                      0.45,
+                                      0.6,
+                                      0.75,
+                                      0.9,
+                                      1.0,
+                                    ],
                                   ),
                                   border: Border.all(
                                     color: Colors.white,
@@ -308,7 +339,9 @@ class PanCardFront extends StatelessWidget {
                                   ),
                                   boxShadow: [
                                     BoxShadow(
-                                      color: const Color(0xFFBDD7EE).withValues(alpha: 0.6),
+                                      color: const Color(
+                                        0xFFBDD7EE,
+                                      ).withValues(alpha: 0.6),
                                       blurRadius: 8,
                                       spreadRadius: 1,
                                     ),
@@ -451,7 +484,10 @@ class PanCardBack extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 4,
+                            horizontal: 8,
+                          ),
                           decoration: BoxDecoration(
                             color: Colors.white.withValues(alpha: 0.45),
                             borderRadius: BorderRadius.circular(6),
@@ -529,7 +565,10 @@ class PanCardBack extends StatelessWidget {
 
                   // Bottom Frosted Data Summary Row
                   Container(
-                    padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 6,
+                      horizontal: 6,
+                    ),
                     decoration: BoxDecoration(
                       color: Colors.white.withValues(alpha: 0.45),
                       borderRadius: BorderRadius.circular(10),
@@ -542,9 +581,15 @@ class PanCardBack extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
-                        PanBackDetailChip(label: 'PAN / स्थायी लेखा संख्या', value: docNum),
+                        PanBackDetailChip(
+                          label: 'PAN / स्थायी लेखा संख्या',
+                          value: docNum,
+                        ),
                         PanBackDetailChip(label: 'NAME / नाम', value: name),
-                        PanBackDetailChip(label: 'FATHER\'S NAME / पिता का नाम', value: fatherName),
+                        PanBackDetailChip(
+                          label: 'FATHER\'S NAME / पिता का नाम',
+                          value: fatherName,
+                        ),
                         PanBackDetailChip(label: 'DOB / जन्म तिथि', value: dob),
                       ],
                     ),
@@ -560,7 +605,11 @@ class PanCardBack extends StatelessWidget {
 }
 
 class PanBackDetailChip extends StatelessWidget {
-  const PanBackDetailChip({super.key, required this.label, required this.value});
+  const PanBackDetailChip({
+    super.key,
+    required this.label,
+    required this.value,
+  });
   final String label;
   final String value;
 

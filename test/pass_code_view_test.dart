@@ -12,44 +12,44 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 MoviePass _movie({String? codePayload, String? codeFormat}) => MoviePass(
-      id: 'm1',
-      brand: MoviePassBrand.bookMyShow,
-      movieTitle: 'Dune: Part Two',
-      movieSubtitle: 'Sci-Fi',
-      cinemaName: 'PVR INOX Phoenix',
-      cinemaAddress: 'Whitefield, Bengaluru',
-      screen: 'Screen 5',
-      showDate: '26 Aug 2026',
-      showTime: '09:30 PM',
-      format: 'IMAX 2D',
-      language: 'English',
-      seats: const <MovieSeat>[MovieSeat(row: 'J', number: '05')],
-      bookingId: 'BMS-99213',
-      orderId: 'ORD-1',
-      status: TicketStatus.active,
-      codePayload: codePayload,
-      codeFormat: codeFormat,
-    );
+  id: 'm1',
+  brand: MoviePassBrand.bookMyShow,
+  movieTitle: 'Dune: Part Two',
+  movieSubtitle: 'Sci-Fi',
+  cinemaName: 'PVR INOX Phoenix',
+  cinemaAddress: 'Whitefield, Bengaluru',
+  screen: 'Screen 5',
+  showDate: '26 Aug 2026',
+  showTime: '09:30 PM',
+  format: 'IMAX 2D',
+  language: 'English',
+  seats: const <MovieSeat>[MovieSeat(row: 'J', number: '05')],
+  bookingId: 'BMS-99213',
+  orderId: 'ORD-1',
+  status: TicketStatus.active,
+  codePayload: codePayload,
+  codeFormat: codeFormat,
+);
 
 BusPass _bus({String? codePayload}) => BusPass(
-      id: 'b1',
-      operator: 'redBus',
-      boardingLocation: 'Bengaluru, Kempegowda Bus Station',
-      dropLocation: 'Chennai, Koyambedu',
-      departTime: '10:15 PM',
-      arriveTime: '05:40 AM',
-      date: '26 Aug 2026',
-      arrivalDate: '27 Aug 2026',
-      status: TicketStatus.active,
-      seatDetails: '12A',
-      passengers: const <BusPassenger>[
-        BusPassenger(name: 'Navadeep Naidu', seat: '12A'),
-      ],
-      bookingId: 'RB-4471',
-      fromCity: 'Bengaluru',
-      toCity: 'Chennai',
-      codePayload: codePayload,
-    );
+  id: 'b1',
+  operator: 'redBus',
+  boardingLocation: 'Bengaluru, Kempegowda Bus Station',
+  dropLocation: 'Chennai, Koyambedu',
+  departTime: '10:15 PM',
+  arriveTime: '05:40 AM',
+  date: '26 Aug 2026',
+  arrivalDate: '27 Aug 2026',
+  status: TicketStatus.active,
+  seatDetails: '12A',
+  passengers: const <BusPassenger>[
+    BusPassenger(name: 'Navadeep Naidu', seat: '12A'),
+  ],
+  bookingId: 'RB-4471',
+  fromCity: 'Bengaluru',
+  toCity: 'Chennai',
+  codePayload: codePayload,
+);
 
 Future<void> _pump(WidgetTester tester, Widget child) async {
   await tester.pumpWidget(MaterialApp(home: child));
@@ -75,8 +75,9 @@ void main() {
 
     // The whole reason the format travels with the payload: a Code 128 booking
     // reference re-rendered as a QR is a symbol no gate reads.
-    testWidgets('draws a linear symbology as a barcode, not a QR',
-        (WidgetTester tester) async {
+    testWidgets('draws a linear symbology as a barcode, not a QR', (
+      WidgetTester tester,
+    ) async {
       await _pump(
         tester,
         Center(
@@ -91,8 +92,9 @@ void main() {
       expect(find.byType(QrImageView), findsNothing);
     });
 
-    testWidgets('renders a byte-mode QR from raw bytes',
-        (WidgetTester tester) async {
+    testWidgets('renders a byte-mode QR from raw bytes', (
+      WidgetTester tester,
+    ) async {
       final PassCode code = PassCode.parse(
         payloadBase64: base64.encode(<int>[0x00, 0xC3, 0x28, 0xFF]),
         format: 'qr',
@@ -105,8 +107,9 @@ void main() {
       expect(find.byType(QrImageView), findsOneWidget);
     });
 
-    testWidgets('keeps a matrix symbol square and a linear one a strip',
-        (WidgetTester tester) async {
+    testWidgets('keeps a matrix symbol square and a linear one a strip', (
+      WidgetTester tester,
+    ) async {
       await _pump(
         tester,
         Center(
@@ -134,8 +137,9 @@ void main() {
   });
 
   group('PassCodePlate', () {
-    testWidgets('shows the empty label and no code when there is none',
-        (WidgetTester tester) async {
+    testWidgets('shows the empty label and no code when there is none', (
+      WidgetTester tester,
+    ) async {
       await _pump(
         tester,
         const Center(
@@ -161,8 +165,9 @@ void main() {
       expect(find.byType(QrImageView), findsOneWidget);
     });
 
-    testWidgets('movie renders a Code 128 strip when that is what it carries',
-        (WidgetTester tester) async {
+    testWidgets('movie renders a Code 128 strip when that is what it carries', (
+      WidgetTester tester,
+    ) async {
       await _pump(
         tester,
         MovieTicketCodeScreen(
@@ -173,8 +178,9 @@ void main() {
       expect(find.byType(QrImageView), findsNothing);
     });
 
-    testWidgets('movie draws nothing scannable without a payload',
-        (WidgetTester tester) async {
+    testWidgets('movie draws nothing scannable without a payload', (
+      WidgetTester tester,
+    ) async {
       await _pump(tester, MovieTicketCodeScreen(pass: _movie()));
       expect(find.byType(QrImageView), findsNothing);
       expect(find.byType(BarcodeWidget), findsNothing);
@@ -189,8 +195,9 @@ void main() {
       expect(find.byType(QrImageView), findsOneWidget);
     });
 
-    testWidgets('bus draws nothing scannable without a payload',
-        (WidgetTester tester) async {
+    testWidgets('bus draws nothing scannable without a payload', (
+      WidgetTester tester,
+    ) async {
       await _pump(tester, BusTicketCodeScreen(pass: _bus()));
       expect(find.byType(PassCodeView), findsNothing);
     });

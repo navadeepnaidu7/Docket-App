@@ -1,4 +1,6 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
@@ -214,24 +216,33 @@ class _SatinGrain extends CustomPainter {
   const _SatinGrain({required this.radius});
   final double radius;
 
+  // 950 deterministic unit-square positions computed once and rendered in a
+  // single drawRawPoints call instead of 950 separate drawCircle calls.
+  static final Float32List _unitPts = () {
+    final random = math.Random(41);
+    final pts = Float32List(950 * 2);
+    for (var i = 0; i < pts.length; i += 2) {
+      pts[i] = random.nextDouble();
+      pts[i + 1] = random.nextDouble();
+    }
+    return pts;
+  }();
+
+  static final Paint _grainPaint = Paint()
+    ..color = Colors.black.withValues(alpha: 0.025)
+    ..strokeCap = StrokeCap.round
+    ..strokeWidth = 0.56;
+
   @override
   void paint(Canvas canvas, Size size) {
     canvas.save();
     canvas.clipRRect(
       RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(radius)),
     );
-    final random = math.Random(41);
-    final grain = Paint()..color = Colors.black.withValues(alpha: 0.025);
-    for (var i = 0; i < 950; i++) {
-      canvas.drawCircle(
-        Offset(
-          random.nextDouble() * size.width,
-          random.nextDouble() * size.height,
-        ),
-        0.28,
-        grain,
-      );
-    }
+    canvas.scale(size.width, size.height);
+    final double invScale = 1.0 / math.max(1.0, math.min(size.width, size.height));
+    _grainPaint.strokeWidth = 0.56 * invScale;
+    canvas.drawRawPoints(ui.PointMode.points, _unitPts, _grainPaint);
     canvas.restore();
   }
 

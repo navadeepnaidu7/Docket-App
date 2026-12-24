@@ -1,5 +1,5 @@
 /// Which illustration a page plays.
-enum GraphiteScene { welcome, onDevice, autoAdd, live, order, ready }
+enum GraphiteScene { welcome, onDevice, autoAdd, live, order, account, ready }
 
 /// A run of body copy. Runs with a [cue] turn from grey to white at that
 /// second of the illustration, so the words arrive with the thing they name.
@@ -101,13 +101,19 @@ const List<GraphitePage> graphitePages = <GraphitePage>[
     rest: 3.3,
   ),
   GraphitePage(
+    scene: GraphiteScene.account,
+    title: 'Create an account',
+    body: <GraphiteRun>[
+      GraphiteRun(
+        'Sign in to add and sync your passes. Your documents stay on this phone.',
+      ),
+    ],
+    rest: 0,
+  ),
+  GraphitePage(
     scene: GraphiteScene.ready,
     title: 'You’re All Set',
-    body: <GraphiteRun>[
-      GraphiteRun('Sign in', 2.9),
-      GraphiteRun(' to add and sync your passes. Passports, IDs and cards '),
-      GraphiteRun('work without an account.', 3.5),
-    ],
+    body: <GraphiteRun>[],
     rest: 6,
   ),
 ];

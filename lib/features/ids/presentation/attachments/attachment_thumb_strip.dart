@@ -71,10 +71,11 @@ class _AttachmentThumbStripState extends State<AttachmentThumbStrip> {
     // Geometry: thumb width 86 + gap 12 = 98pt pitch.
     final double itemLeft = widget.selectedIndex * 98.0;
     const double thumbWidth = 86.0;
-    final double targetOffset = (itemLeft + (thumbWidth / 2.0) - (viewportWidth / 2.0)).clamp(
-      _controller.position.minScrollExtent,
-      _controller.position.maxScrollExtent,
-    );
+    final double targetOffset =
+        (itemLeft + (thumbWidth / 2.0) - (viewportWidth / 2.0)).clamp(
+          _controller.position.minScrollExtent,
+          _controller.position.maxScrollExtent,
+        );
     _controller.animateTo(
       targetOffset,
       duration: const Duration(milliseconds: 280),

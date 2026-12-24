@@ -40,6 +40,10 @@ class NotificationService {
   final Map<String, DateTime> _firstSeen = {};
   final Map<int, String> _scheduled = {};
   final Set<int> _serverReminderIds = {};
+  // Reconciliation also runs once a minute. Do not re-encode the entire
+  // history or rewrite platform preferences on an unchanged pass list.
+  bool _firstSeenDirty = false;
+  bool _scheduleDirty = false;
   static const _registrationKey = 'notification_registration_v1';
   static const _firstSeenKey = 'notification_first_seen_v1';
   static const _scheduledKey = 'notification_scheduled_v1';
@@ -53,7 +57,11 @@ class NotificationService {
       final raw = jsonDecode(prefs.getString(_firstSeenKey) ?? '{}') as Map;
       for (final e in raw.entries) {
         final time = DateTime.tryParse('${e.value}');
-        if (time != null) _firstSeen['${e.key}'] = time;
+        if (time != null) {
+          _firstSeen['${e.key}'] = time;
+        } else {
+          _firstSeenDirty = true;
+        }
       }
       final scheduled =
           jsonDecode(prefs.getString(_scheduledKey) ?? '{}') as Map;
@@ -64,7 +72,8 @@ class NotificationService {
         (prefs.getStringList(_serverIdsKey) ?? []).map(int.parse),
       );
     } catch (_) {
-      /* Reconciliation repairs invalid metadata. */
+      // Let the next reconciliation repair invalid metadata.
+      _firstSeenDirty = _scheduleDirty = true;
     }
     try {
       final raw = await _storage.read(key: _registrationKey);
@@ -92,20 +101,34 @@ class NotificationService {
   }) => _enqueue(() async {
     await initialize();
     await preferences.ready;
-    timezone = await gateway.timezone();
+    final initResults = await Future.wait<Object?>([
+      gateway.timezone(),
+      gateway.permitted(),
+      SharedPreferences.getInstance(),
+      gateway.pendingIds(),
+    ]);
+    timezone = initResults[0]! as String;
     final zone = timezone == 'UTC' ? tz.UTC : tz.getLocation(timezone);
-    permitted = await gateway.permitted();
-    final prefs = await SharedPreferences.getInstance();
+    permitted = initResults[1]! as bool;
+    final prefs = initResults[2]! as SharedPreferences;
+    final pending = (initResults[3]! as List<int>).toSet();
     final now = DateTime.now();
     for (final item in passes) {
-      _firstSeen.putIfAbsent(item.id, () => now);
+      _firstSeen.putIfAbsent(item.id, () {
+        _firstSeenDirty = true;
+        return now;
+      });
     }
-    await prefs.setString(
-      _firstSeenKey,
-      jsonEncode(
-        _firstSeen.map((id, at) => MapEntry(id, at.toUtc().toIso8601String())),
-      ),
-    );
+    if (_firstSeenDirty) {
+      _firstSeenDirty = !await prefs.setString(
+        _firstSeenKey,
+        jsonEncode(
+          _firstSeen.map(
+            (id, at) => MapEntry(id, at.toUtc().toIso8601String()),
+          ),
+        ),
+      );
+    }
     final desired = permitted && !(serverPasses && _suppressServerReminders)
         ? planReminders(
             passes: passes,
@@ -115,22 +138,37 @@ class NotificationService {
             deviceZone: zone,
           )
         : <PlannedReminder>[];
-    final pending = (await gateway.pendingIds()).toSet();
     final wanted = desired.map((r) => r.id).toSet();
     // Pending requests belong to Docket reminders only; foreground pushes are
     // immediate and are deliberately excluded from this list.
-    for (final id in {...pending, ..._scheduled.keys}.difference(wanted)) {
-      await gateway.cancel(id);
-      _scheduled.remove(id);
-      _serverReminderIds.remove(id);
-    }
-    for (final reminder in desired) {
-      if (!pending.contains(reminder.id) ||
-          _scheduled[reminder.id] != reminder.fingerprint) {
-        await gateway.schedule(reminder, zone);
-        _scheduled[reminder.id] = reminder.fingerprint;
+    final staleIds = {...pending, ..._scheduled.keys}.difference(wanted);
+    if (staleIds.isNotEmpty) {
+      await Future.wait(staleIds.map(gateway.cancel));
+      for (final id in staleIds) {
+        _scheduled.remove(id);
+        _serverReminderIds.remove(id);
       }
-      if (serverPasses) _serverReminderIds.add(reminder.id);
+      _scheduleDirty = true;
+    }
+    final toSchedule = <({PlannedReminder reminder, String fingerprint})>[];
+    for (final reminder in desired) {
+      final fingerprint = reminder.fingerprint;
+      if (!pending.contains(reminder.id) ||
+          _scheduled[reminder.id] != fingerprint) {
+        toSchedule.add((reminder: reminder, fingerprint: fingerprint));
+      }
+      if (serverPasses && _serverReminderIds.add(reminder.id)) {
+        _scheduleDirty = true;
+      }
+    }
+    if (toSchedule.isNotEmpty) {
+      await Future.wait(
+        toSchedule.map((entry) => gateway.schedule(entry.reminder, zone)),
+      );
+      for (final entry in toSchedule) {
+        _scheduled[entry.reminder.id] = entry.fingerprint;
+      }
+      _scheduleDirty = true;
     }
     await _saveScheduled(prefs);
     if (account == null || account == _leavingAccount || api == null) return;
@@ -189,14 +227,16 @@ class NotificationService {
   }
 
   Future<void> _saveScheduled(SharedPreferences prefs) async {
-    await prefs.setString(
+    if (!_scheduleDirty) return;
+    final saved = await prefs.setString(
       _scheduledKey,
       jsonEncode(_scheduled.map((id, value) => MapEntry('$id', value))),
     );
-    await prefs.setStringList(
+    final savedIds = await prefs.setStringList(
       _serverIdsKey,
       _serverReminderIds.map((id) => '$id').toList(),
     );
+    _scheduleDirty = !saved || !savedIds;
   }
 
   /// Called before logout clears credentials; a failed network unregister must
@@ -242,6 +282,7 @@ class NotificationService {
       _scheduled.remove(id);
     }
     _serverReminderIds.clear();
+    _scheduleDirty = true;
     await _saveScheduled(await SharedPreferences.getInstance());
   });
   void enterAccount(String? account) {

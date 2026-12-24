@@ -52,7 +52,7 @@ void main() {
         debugShowCheckedModeBanner: false,
         home: RepaintBoundary(
           key: key,
-          child: GraphiteOnboarding(onSignIn: () {}, onSkipSignIn: () {}),
+          child: GraphiteOnboarding(onSignIn: () async => true, onEnter: () {}),
         ),
       ),
     );
@@ -69,8 +69,16 @@ void main() {
       File('${out.path}/$name.png').writeAsBytesSync(png!.buffer.asUint8List());
     });
 
+    Future<void> advance(int page) => tester.tap(
+      find.text(switch (page) {
+        0 => 'Get Started',
+        5 => 'Continue without an account',
+        _ => 'Continue',
+      }),
+    );
+
     if (film) {
-      const List<double> stay = <double>[7.2, 6.2, 7.4, 6, 15, 5.5];
+      const List<double> stay = <double>[7.2, 6.2, 7.4, 6, 15, 3.6, 5.5];
       int frame = 0;
       for (int page = 0; page < stay.length; page++) {
         for (int i = 0; i < stay[page] * 30; i++) {
@@ -78,7 +86,7 @@ void main() {
           await shoot('f${(frame++).toString().padLeft(5, '0')}');
         }
         if (page < stay.length - 1) {
-          await tester.tap(find.text(page == 0 ? 'Get Started' : 'Continue'));
+          await advance(page);
         }
       }
       return;
@@ -91,6 +99,7 @@ void main() {
       <int>[2, 4, 10, 18, 21, 28, 32, 46],
       // Connection, first handoff, each active pass and the return to the first.
       <int>[8, 13, 18, 22, 25, 27, 30, 37, 51, 61, 89, 118, 142],
+      <int>[2, 4, 16],
       <int>[2, 4, 10, 18, 26, 29, 34, 50],
     ];
     for (int page = 0; page < shots.length; page++) {
@@ -101,7 +110,7 @@ void main() {
         }
       }
       if (page < shots.length - 1) {
-        await tester.tap(find.text(page == 0 ? 'Get Started' : 'Continue'));
+        await advance(page);
       }
     }
   }, timeout: const Timeout(Duration(minutes: 20)));

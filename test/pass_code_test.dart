@@ -13,8 +13,7 @@ TicketCodeCandidate _c({
   double area = 100,
   String? text,
   Uint8List? bytes,
-}) =>
-    TicketCodeCandidate(format: format, area: area, text: text, bytes: bytes);
+}) => TicketCodeCandidate(format: format, area: area, text: text, bytes: bytes);
 
 void main() {
   group('PassCodeFormat.fromWire', () {
@@ -41,8 +40,10 @@ void main() {
 
   group('PassCode.parse', () {
     test('a text payload gives a code in its own format', () {
-      final PassCode? c =
-          PassCode.parse(payload: 'BMS-99213', format: 'code128');
+      final PassCode? c = PassCode.parse(
+        payload: 'BMS-99213',
+        format: 'code128',
+      );
       expect(c, isNotNull);
       expect(c!.text, 'BMS-99213');
       expect(c.format, PassCodeFormat.code128);
@@ -91,8 +92,10 @@ void main() {
     });
 
     test('malformed or empty base64 is no code, not a crash', () {
-      expect(PassCode.parse(payloadBase64: 'not base64!!', format: 'qr'),
-          isNull);
+      expect(
+        PassCode.parse(payloadBase64: 'not base64!!', format: 'qr'),
+        isNull,
+      );
       expect(PassCode.parse(payloadBase64: '', format: 'qr'), isNull);
     });
   });
@@ -100,10 +103,7 @@ void main() {
   group('selectTicketCode', () {
     test('finds nothing in an empty or unusable set', () {
       expect(selectTicketCode(<TicketCodeCandidate>[]), isNull);
-      expect(
-        selectTicketCode(<TicketCodeCandidate>[_c(text: '   ')]),
-        isNull,
-      );
+      expect(selectTicketCode(<TicketCodeCandidate>[_c(text: '   ')]), isNull);
     });
 
     // The code a gate scans is the one printed big. A store badge or an
@@ -120,23 +120,26 @@ void main() {
     // Dropped before the size rule runs, so a large marketing QR cannot win on
     // area alone. Presenting an app-store link at a turnstile is worse than
     // presenting nothing.
-    test('drops marketing and app-install payloads even when they are biggest',
-        () {
-      for (final String junk in <String>[
-        'https://play.google.com/store/apps/details?id=com.bms',
-        'https://apps.apple.com/in/app/bookmyshow/id1234',
-        'https://www.instagram.com/pvrcinemas',
-        'https://wa.me/919000000000',
-        'upi://pay?pa=cinema@ybl&am=450',
-      ]) {
-        final ScannedTicketCode? picked =
-            selectTicketCode(<TicketCodeCandidate>[
-          _c(text: junk, area: 90000),
-          _c(text: 'GATE-CODE', area: 100),
-        ]);
-        expect(picked!.payload, 'GATE-CODE', reason: junk);
-      }
-    });
+    test(
+      'drops marketing and app-install payloads even when they are biggest',
+      () {
+        for (final String junk in <String>[
+          'https://play.google.com/store/apps/details?id=com.bms',
+          'https://apps.apple.com/in/app/bookmyshow/id1234',
+          'https://www.instagram.com/pvrcinemas',
+          'https://wa.me/919000000000',
+          'upi://pay?pa=cinema@ybl&am=450',
+        ]) {
+          final ScannedTicketCode? picked = selectTicketCode(
+            <TicketCodeCandidate>[
+              _c(text: junk, area: 90000),
+              _c(text: 'GATE-CODE', area: 100),
+            ],
+          );
+          expect(picked!.payload, 'GATE-CODE', reason: junk);
+        }
+      },
+    );
 
     test('returns null when every candidate is junk', () {
       expect(

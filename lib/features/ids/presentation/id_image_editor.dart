@@ -1,8 +1,10 @@
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
-import 'package:image/image.dart' as img;
 
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/widgets/scanner/scanner_chrome.dart';
@@ -18,7 +20,7 @@ class IdImageEditor extends StatefulWidget {
 
 class _IdImageEditorState extends State<IdImageEditor> {
   late Uint8List _bytes = widget.bytes;
-  late Future<String> _quality = compute(idImageQuality, _bytes);
+  late Future<String> _quality = idImageQualityFast(_bytes);
   late Future<double> _ratio = _readRatio(_bytes);
   List<Offset> _corners = [
     Offset.zero,
@@ -51,12 +53,12 @@ class _IdImageEditorState extends State<IdImageEditor> {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      final next = await compute(_rotateImage, _bytes);
+      final next = await _rotateImageGpu(_bytes);
       if (!mounted) return;
       setState(() {
         _bytes = next;
         _ratio = _readRatio(next);
-        _quality = compute(idImageQuality, next);
+        _quality = idImageQualityFast(next);
         _corners = [
           Offset.zero,
           const Offset(1, 0),
@@ -79,6 +81,10 @@ class _IdImageEditorState extends State<IdImageEditor> {
 
   Future<void> _use() async {
     if (_busy) return;
+    if (isIdentityRectifyCorners(_corners)) {
+      if (mounted) Navigator.of(context).pop(_bytes);
+      return;
+    }
     setState(() => _busy = true);
     try {
       final result = await compute(rectifyIdImage, (_bytes, _corners));
@@ -104,33 +110,15 @@ class _IdImageEditorState extends State<IdImageEditor> {
       body: SafeArea(
         child: Column(
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
-              child: Row(
-                children: [
-                  ScannerGlassButton(
-                    icon: Icons.close_rounded,
-                    onTap: () {
-                      if (!_busy) Navigator.of(context).pop();
-                    },
-                  ),
-                  Expanded(
-                    child: Center(
-                      child: Text(
-                        'Align document',
-                        style: AppFonts.ui(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                  ),
-                  ScannerGlassButton(
-                    icon: CupertinoIcons.rotate_right,
-                    onTap: _busy ? () {} : _rotate,
-                  ),
-                ],
+            ScannerTopBar(
+              title: 'Align document',
+              onBack: () {
+                if (!_busy) Navigator.of(context).pop();
+              },
+              trailing: ScannerGlassButton(
+                icon: CupertinoIcons.rotate_right,
+                semanticLabel: 'Rotate 90 degrees',
+                onTap: _busy ? null : _rotate,
               ),
             ),
             Padding(
@@ -146,7 +134,10 @@ class _IdImageEditorState extends State<IdImageEditor> {
             ),
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 20),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 28,
+                  vertical: 20,
+                ),
                 child: FutureBuilder<double>(
                   future: _ratio,
                   builder: (context, snapshot) {
@@ -268,8 +259,40 @@ class _IdImageEditorState extends State<IdImageEditor> {
   );
 }
 
-Uint8List _rotateImage(Uint8List bytes) =>
-    img.encodePng(img.copyRotate(img.decodeImage(bytes)!, angle: 90));
+Future<Uint8List> _rotateImageGpu(Uint8List bytes) async {
+  final codec = await ui.instantiateImageCodec(bytes);
+  try {
+    final frame = await codec.getNextFrame();
+    final image = frame.image;
+    try {
+      final int w = image.width;
+      final int h = image.height;
+      final recorder = ui.PictureRecorder();
+      final canvas = ui.Canvas(recorder);
+      canvas.translate(h.toDouble(), 0);
+      canvas.rotate(math.pi / 2);
+      canvas.drawImage(image, Offset.zero, Paint());
+      final picture = recorder.endRecording();
+      final ui.Image rotated;
+      try {
+        rotated = await picture.toImage(h, w);
+      } finally {
+        picture.dispose();
+      }
+      try {
+        return (await rotated.toByteData(
+          format: ui.ImageByteFormat.png,
+        ))!.buffer.asUint8List();
+      } finally {
+        rotated.dispose();
+      }
+    } finally {
+      image.dispose();
+    }
+  } finally {
+    codec.dispose();
+  }
+}
 
 class _CropGuide extends CustomPainter {
   _CropGuide(this.corners);

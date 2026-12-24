@@ -2,10 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/assets/app_assets.dart';
 
-enum NavIconStyle {
-  classic,
-  vertical,
-}
+enum NavIconStyle { classic, vertical }
 
 class NavIconStyleConfig {
   const NavIconStyleConfig({
@@ -16,10 +13,7 @@ class NavIconStyleConfig {
   final NavIconStyle ids;
   final NavIconStyle passes;
 
-  NavIconStyleConfig copyWith({
-    NavIconStyle? ids,
-    NavIconStyle? passes,
-  }) {
+  NavIconStyleConfig copyWith({NavIconStyle? ids, NavIconStyle? passes}) {
     return NavIconStyleConfig(
       ids: ids ?? this.ids,
       passes: passes ?? this.passes,
@@ -71,8 +65,8 @@ NavTabIconAssets navPassesAssetsFor(NavIconStyle style) {
 
 final navIconStylesProvider =
     StateNotifierProvider<NavIconStylesNotifier, NavIconStyleConfig>(
-  (ref) => NavIconStylesNotifier(),
-);
+      (ref) => NavIconStylesNotifier(),
+    );
 
 class NavIconStylesNotifier extends StateNotifier<NavIconStyleConfig> {
   NavIconStylesNotifier() : super(const NavIconStyleConfig());

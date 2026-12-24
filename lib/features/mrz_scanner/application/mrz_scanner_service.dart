@@ -77,43 +77,60 @@ class MrzScannerService {
     try {
       final bytes = await File(imagePath).readAsBytes();
       final codec = await ui.instantiateImageCodec(bytes);
-      final frame = await codec.getNextFrame();
-      final image = frame.image;
+      try {
+        final frame = await codec.getNextFrame();
+        final image = frame.image;
+        try {
+          final imgWidth = image.width;
+          final imgHeight = image.height;
+          final cropTop = (imgHeight * 0.78).round();
+          final cropHeight = imgHeight - cropTop;
 
-      final imgWidth = image.width;
-      final imgHeight = image.height;
-      final cropTop = (imgHeight * 0.78).round();
-      final cropHeight = imgHeight - cropTop;
+          final recorder = ui.PictureRecorder();
+          final canvas = ui.Canvas(recorder);
 
-      final recorder = ui.PictureRecorder();
-      final canvas = ui.Canvas(recorder);
+          // Draw only the bottom portion
+          canvas.drawImageRect(
+            image,
+            ui.Rect.fromLTWH(
+              0,
+              cropTop.toDouble(),
+              imgWidth.toDouble(),
+              cropHeight.toDouble(),
+            ),
+            ui.Rect.fromLTWH(0, 0, imgWidth.toDouble(), cropHeight.toDouble()),
+            ui.Paint(),
+          );
 
-      // Draw only the bottom portion
-      canvas.drawImageRect(
-        image,
-        ui.Rect.fromLTWH(
-          0,
-          cropTop.toDouble(),
-          imgWidth.toDouble(),
-          cropHeight.toDouble(),
-        ),
-        ui.Rect.fromLTWH(0, 0, imgWidth.toDouble(), cropHeight.toDouble()),
-        ui.Paint(),
-      );
+          final picture = recorder.endRecording();
+          final ui.Image croppedImg;
+          try {
+            croppedImg = await picture.toImage(imgWidth, cropHeight);
+          } finally {
+            picture.dispose();
+          }
+          final ByteData? byteData;
+          try {
+            byteData = await croppedImg.toByteData(
+              format: ui.ImageByteFormat.png,
+            );
+          } finally {
+            croppedImg.dispose();
+          }
 
-      final picture = recorder.endRecording();
-      final croppedImg = await picture.toImage(imgWidth, cropHeight);
-      final byteData = await croppedImg.toByteData(
-        format: ui.ImageByteFormat.png,
-      );
+          if (byteData == null) return null;
 
-      if (byteData == null) return null;
-
-      final tempDir = Directory.systemTemp;
-      final tempPath =
-          '${tempDir.path}/mrz_crop_${DateTime.now().millisecondsSinceEpoch}.png';
-      await File(tempPath).writeAsBytes(byteData.buffer.asUint8List());
-      return tempPath;
+          final tempDir = Directory.systemTemp;
+          final tempPath =
+              '${tempDir.path}/mrz_crop_${DateTime.now().millisecondsSinceEpoch}.png';
+          await File(tempPath).writeAsBytes(byteData.buffer.asUint8List());
+          return tempPath;
+        } finally {
+          image.dispose();
+        }
+      } finally {
+        codec.dispose();
+      }
     } catch (e) {
       debugPrint('[MrzScannerService] Crop error: $e');
       return null;

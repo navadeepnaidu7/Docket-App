@@ -51,7 +51,10 @@ void main() {
 
     test('rejects wrong length and punctuation', () {
       expect(DocumentValidators.validatePassportNumber('AB12'), isNotNull);
-      expect(DocumentValidators.validatePassportNumber('ABCDEFGHIJ'), isNotNull);
+      expect(
+        DocumentValidators.validatePassportNumber('ABCDEFGHIJ'),
+        isNotNull,
+      );
       expect(DocumentValidators.validatePassportNumber('Z34-56789'), isNotNull);
     });
 
@@ -78,11 +81,10 @@ void main() {
         dateOfBirth: '',
         expiryDate: '',
       );
-      expect(errors.keys, containsAll(<String>[
-        'passportNumber',
-        'dateOfBirth',
-        'expiryDate',
-      ]));
+      expect(
+        errors.keys,
+        containsAll(<String>['passportNumber', 'dateOfBirth', 'expiryDate']),
+      );
     });
 
     test('a complete valid triple passes', () {

@@ -96,6 +96,55 @@ void main() {
       expect(resolvedBytes, equals(originalData));
     });
 
+    test(
+      'simultaneous previews share a read, a closed session cannot refill the cache',
+      () async {
+        final source = await File(
+          _join(tempDir.path, 'source.jpg'),
+        ).writeAsBytes([1, 2, 3]);
+        final attachment = await store.save(
+          docId: 'doc',
+          file: source,
+          kind: IdAttachmentKind.image,
+        );
+        final hero = store.resolveBytes('doc', attachment);
+        final thumb = store.resolveBytes('doc', attachment);
+        expect(thumb, same(hero));
+        store.clearDocumentCache('doc');
+        final old = await hero;
+        final fresh = await store.resolveBytes('doc', attachment);
+        expect(fresh, orderedEquals(old));
+        expect(fresh, isNot(same(old)));
+        store.clearDocumentCache('unrelated');
+        expect(await store.resolveBytes('doc', attachment), same(fresh));
+        await store.delete('doc', attachment);
+        await expectLater(
+          store.resolveBytes('doc', attachment),
+          throwsA(isA<FileSystemException>()),
+        );
+      },
+    );
+
+    test(
+      'a failed preview can retry after the file becomes available',
+      () async {
+        final source = await File(
+          _join(tempDir.path, 'source.jpg'),
+        ).writeAsBytes([1, 2, 3]);
+        final attachment = await store.save(
+          docId: 'doc',
+          file: source,
+          kind: IdAttachmentKind.image,
+        );
+        final missing = attachment.copyWith(fileName: 'unavailable.enc');
+        await expectLater(
+          store.resolveBytes('doc', missing),
+          throwsA(isA<FileSystemException>()),
+        );
+        expect(await store.resolveBytes('doc', attachment), [1, 2, 3]);
+      },
+    );
+
     test('delete removes attachment file from disk', () async {
       final docId = 'doc_test_2';
       final sourceFile = File(_join(tempDir.path, 'doc.pdf'));
@@ -134,89 +183,106 @@ void main() {
       expect(await docFolder.exists(), isFalse);
     });
 
-    test('sweepOrphans deletes unreferenced file and keeps referenced file', () async {
-      final docId1 = 'doc_live';
-      final docId2 = 'doc_orphaned';
+    test(
+      'sweepOrphans deletes unreferenced file and keeps referenced file',
+      () async {
+        final docId1 = 'doc_live';
+        final docId2 = 'doc_orphaned';
 
-      final sourceFile = File(_join(tempDir.path, 'sample.jpg'));
-      await sourceFile.writeAsBytes(Uint8List.fromList([1, 1, 1, 1]));
+        final sourceFile = File(_join(tempDir.path, 'sample.jpg'));
+        await sourceFile.writeAsBytes(Uint8List.fromList([1, 1, 1, 1]));
 
-      final refAttachment = await store.save(
-        docId: docId1,
-        file: sourceFile,
-        kind: IdAttachmentKind.image,
-      );
-
-      final unrefAttachment = await store.save(
-        docId: docId1,
-        file: sourceFile,
-        kind: IdAttachmentKind.image,
-      );
-
-      await store.save(
-        docId: docId2,
-        file: sourceFile,
-        kind: IdAttachmentKind.image,
-      );
-
-      final refFile = File(
-        _join(tempDir.path, 'id_attachments', docId1, refAttachment.fileName),
-      );
-      final unrefFile = File(
-        _join(tempDir.path, 'id_attachments', docId1, unrefAttachment.fileName),
-      );
-      final orphanFolder = Directory(_join(tempDir.path, 'id_attachments', docId2));
-
-      expect(await refFile.exists(), isTrue);
-      expect(await unrefFile.exists(), isTrue);
-      expect(await orphanFolder.exists(), isTrue);
-
-      final liveDoc = IdDocument(
-        id: docId1,
-        type: IdDocumentType.pan,
-        holderName: 'Alice',
-        documentNumber: 'ABCD1234',
-        attachments: [refAttachment],
-      );
-
-      await store.sweepOrphans([liveDoc]);
-
-      expect(await refFile.exists(), isTrue);
-      expect(await unrefFile.exists(), isFalse);
-      expect(await orphanFolder.exists(), isFalse);
-    });
-
-    test('interlock: throwing during key read marks key unreadable and refuses save', () async {
-      AttachmentStore.resetKeyStateForTest();
-      fakeStorage.shouldThrowOnRead = true;
-
-      final sourceFile = File(_join(tempDir.path, 'test.jpg'));
-      await sourceFile.writeAsBytes(Uint8List.fromList([1, 2, 3]));
-
-      try {
-        final result = await store.save(
-          docId: 'doc_fail',
+        final refAttachment = await store.save(
+          docId: docId1,
           file: sourceFile,
           kind: IdAttachmentKind.image,
         );
-        fail('Expected save to throw StateError, but it succeeded with attachment id ${result.id}');
-      } on StateError {
-        // Expected StateError
-      }
 
-      fakeStorage.shouldThrowOnRead = false;
-
-      try {
-        final result = await store.save(
-          docId: 'doc_fail',
+        final unrefAttachment = await store.save(
+          docId: docId1,
           file: sourceFile,
           kind: IdAttachmentKind.image,
         );
-        fail('Expected save to throw StateError on second call, but it succeeded with attachment id ${result.id}');
-      } on StateError {
-        // Expected StateError
-      }
-    });
+
+        await store.save(
+          docId: docId2,
+          file: sourceFile,
+          kind: IdAttachmentKind.image,
+        );
+
+        final refFile = File(
+          _join(tempDir.path, 'id_attachments', docId1, refAttachment.fileName),
+        );
+        final unrefFile = File(
+          _join(
+            tempDir.path,
+            'id_attachments',
+            docId1,
+            unrefAttachment.fileName,
+          ),
+        );
+        final orphanFolder = Directory(
+          _join(tempDir.path, 'id_attachments', docId2),
+        );
+
+        expect(await refFile.exists(), isTrue);
+        expect(await unrefFile.exists(), isTrue);
+        expect(await orphanFolder.exists(), isTrue);
+
+        final liveDoc = IdDocument(
+          id: docId1,
+          type: IdDocumentType.pan,
+          holderName: 'Alice',
+          documentNumber: 'ABCD1234',
+          attachments: [refAttachment],
+        );
+
+        await store.sweepOrphans([liveDoc]);
+
+        expect(await refFile.exists(), isTrue);
+        expect(await unrefFile.exists(), isFalse);
+        expect(await orphanFolder.exists(), isFalse);
+      },
+    );
+
+    test(
+      'interlock: throwing during key read marks key unreadable and refuses save',
+      () async {
+        AttachmentStore.resetKeyStateForTest();
+        fakeStorage.shouldThrowOnRead = true;
+
+        final sourceFile = File(_join(tempDir.path, 'test.jpg'));
+        await sourceFile.writeAsBytes(Uint8List.fromList([1, 2, 3]));
+
+        try {
+          final result = await store.save(
+            docId: 'doc_fail',
+            file: sourceFile,
+            kind: IdAttachmentKind.image,
+          );
+          fail(
+            'Expected save to throw StateError, but it succeeded with attachment id ${result.id}',
+          );
+        } on StateError {
+          // Expected StateError
+        }
+
+        fakeStorage.shouldThrowOnRead = false;
+
+        try {
+          final result = await store.save(
+            docId: 'doc_fail',
+            file: sourceFile,
+            kind: IdAttachmentKind.image,
+          );
+          fail(
+            'Expected save to throw StateError on second call, but it succeeded with attachment id ${result.id}',
+          );
+        } on StateError {
+          // Expected StateError
+        }
+      },
+    );
 
     test(
       'interlock: a stored key of the wrong length is refused, not replaced',
@@ -243,10 +309,7 @@ void main() {
 
         // The stored key must survive untouched: overwriting it is the
         // destructive outcome this guard exists to prevent.
-        expect(
-          await fakeStorage.read(key: 'attachment_key_v1'),
-          shortKey,
-        );
+        expect(await fakeStorage.read(key: 'attachment_key_v1'), shortKey);
       },
     );
 

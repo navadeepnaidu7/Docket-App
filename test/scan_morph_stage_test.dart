@@ -1,9 +1,14 @@
+import 'package:docket/core/scanning/live_frame_reader.dart';
 import 'package:docket/features/scan_preview/scan_preview_documents.dart';
 import 'package:docket/features/tickets/application/pass_ingest_controller.dart';
 import 'package:docket/features/tickets/application/pass_ingest_service.dart';
 import 'package:docket/features/tickets/domain/pass_ingest.dart';
 import 'package:docket/features/tickets/presentation/add/pass_ingest_morph_overlay.dart';
 import 'package:docket/shared/widgets/scan_morph/scan_morph_stage.dart';
+import 'package:docket/shared/widgets/scanner/scanner_card_bloom.dart';
+import 'package:docket/shared/widgets/scanner/scanner_chrome.dart';
+import 'package:docket/shared/widgets/scanner/scanner_cropper.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -92,15 +97,14 @@ void main() {
     addTearDown(controller.dispose);
 
     await tester.pumpWidget(
-      buildHarness(
-        controller: controller,
-        waitForExternalReady: true,
-      ),
+      buildHarness(controller: controller, waitForExternalReady: true),
     );
 
     controller.triggerCapture(waitForExternalReady: true);
     await tester.pump();
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 40)),
+    );
     await tester.pump(const Duration(milliseconds: 260));
     expect(controller.phase, ScanMorphPhase.scanning);
 
@@ -109,7 +113,9 @@ void main() {
     expect(controller.phase, ScanMorphPhase.scanning);
 
     controller.markExtractionReady();
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 280)));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 280)),
+    );
     await tester.pump(const Duration(milliseconds: 40));
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pump(const Duration(milliseconds: 450));
@@ -128,7 +134,9 @@ void main() {
 
     controller.setScrub(0.35);
     await tester.pump();
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 60)),
+    );
     await tester.pump();
     expect(controller.scrubProgress, 0.35);
 
@@ -228,4 +236,107 @@ void main() {
       isFalse,
     );
   });
+
+  testWidgets(
+    'ScannerTopBar stays pinned to top safe area and ScannerActionDock wires media & flash',
+    (WidgetTester tester) async {
+      bool backTapped = false;
+      bool captureTapped = false;
+      bool mediaTapped = false;
+      bool flashTapped = false;
+      bool secondaryTapped = false;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(412, 915),
+              padding: EdgeInsets.only(top: 44, bottom: 24),
+              disableAnimations: true,
+            ),
+            child: Scaffold(
+              backgroundColor: Colors.black,
+              body: Stack(
+                fit: StackFit.expand,
+                children: <Widget>[
+                  const CustomPaint(painter: ScannerAlignmentScrim()),
+                  ScannerCardBloomOverlay(
+                    cardRect: scannerGuideRect(const Size(412, 915)),
+                    liveAura: 0.6,
+                    bloomProgress: 0.45,
+                    flipOnPeak: true,
+                  ),
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: ScannerTopBar(
+                      title: 'Scan card',
+                      backIcon: CupertinoIcons.xmark,
+                      onBack: () => backTapped = true,
+                    ),
+                  ),
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: ScannerActionDock(
+                      onCapture: () => captureTapped = true,
+                      onPickMedia: () => mediaTapped = true,
+                      onToggleFlash: () => flashTapped = true,
+                      flashOn: false,
+                      secondaryLabel: 'Type it instead',
+                      onSecondaryTap: () => secondaryTapped = true,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final Finder closeFinder = find.byIcon(CupertinoIcons.xmark);
+      expect(closeFinder, findsOneWidget);
+      final Rect closeRect = tester.getRect(closeFinder);
+      // Must remain strictly in the top navigation bar, never vertically centered.
+      expect(closeRect.top, lessThan(110));
+
+      await tester.tap(closeFinder);
+      await tester.tap(find.text('Photos'));
+      await tester.tap(find.text('Flash'));
+      await tester.tap(find.bySemanticsLabel('Capture document'));
+      await tester.tap(find.text('Type it instead'));
+      await tester.pump();
+
+      expect(backTapped, isTrue);
+      expect(mediaTapped, isTrue);
+      expect(flashTapped, isTrue);
+      expect(captureTapped, isTrue);
+      expect(secondaryTapped, isTrue);
+    },
+  );
+
+  test(
+    'scannerGuideRect and cardGuideRegion map cover-fit preview accurately',
+    () {
+      const Size screen = Size(412, 915);
+      final Rect guide = scannerGuideRect(screen, aspectRatio: 1.586);
+      expect(guide.width, closeTo(364, 0.5));
+      expect(guide.width / guide.height, closeTo(1.586, 0.01));
+      expect(guide.center.dy, closeTo(screen.height * 0.47, 0.5));
+
+      // 3:4 upright camera sensor (aspect 0.75) covers a taller 412x915 screen
+      // horizontally, so the guide spans a narrower normalized X range than on screen.
+      final Rect covered = cardGuideRegion(
+        screen,
+        aspect: 1.586,
+        frameAspectRatio: 0.75,
+      );
+      expect(covered.left, greaterThan(0.15));
+      expect(covered.right, lessThan(0.85));
+      expect(covered.top, greaterThan(0.25));
+      expect(covered.bottom, lessThan(0.75));
+    },
+  );
 }

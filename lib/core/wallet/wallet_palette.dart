@@ -113,20 +113,11 @@ class WalletPalette {
     final int maxIndex = items.length - 1;
     final int idx1 = page.floor().clamp(0, maxIndex);
     final int idx2 = page.ceil().clamp(0, maxIndex);
-    final double t = page - page.floor();
-    final WalletPalette docsPalette = _lerpPalettes(
-      forItem(items[idx1]),
-      forItem(items[idx2]),
-      t,
-    );
+    final first = forItem(items[idx1]);
+    final WalletPalette docsPalette = idx1 == idx2
+        ? first
+        : _lerpPalettes(first, forItem(items[idx2]), page - idx1);
     return _lerpPalettes(docsPalette, tickets, ticketsMix);
-  }
-
-  static String focusSignature(List<Object> items, double page) {
-    if (items.isEmpty) return 'empty';
-    final int idx = page.round().clamp(0, items.length - 1);
-    final Object item = items[idx];
-    return '${walletItemId(item)}:${item.runtimeType}';
   }
 
   static WalletPalette _lerpPalettes(
@@ -134,6 +125,7 @@ class WalletPalette {
     WalletPalette b,
     double t,
   ) {
+    if (t == 0 || identical(a, b)) return a;
     return WalletPalette(
       primary: Color.lerp(a.primary, b.primary, t)!,
       secondary: Color.lerp(a.secondary, b.secondary, t)!,

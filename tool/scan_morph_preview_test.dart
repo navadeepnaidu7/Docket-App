@@ -24,7 +24,11 @@ void main() {
     addTearDown(tester.view.reset);
 
     final bundle = await tester.runAsync(ScanMorphShaders.warmUp);
-    expect(bundle, isNotNull, reason: 'GLSL shaders must compile in test shell');
+    expect(
+      bundle,
+      isNotNull,
+      reason: 'GLSL shaders must compile in test shell',
+    );
 
     final controller = ScanMorphController();
     addTearDown(controller.dispose);

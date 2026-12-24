@@ -58,6 +58,51 @@ String _join(List<String> values, [String separator = ' · ']) => values
     .where((value) => value.isNotEmpty)
     .join(separator);
 
+final RegExp _isoTimeRe = RegExp(r'[Tt ]\d{2}:\d{2}');
+final RegExp _clockTimeRe = RegExp(
+  r'^(\d{1,2}):(\d{2})\s*(AM|PM)?$',
+  caseSensitive: false,
+);
+
+bool _hasIsoTime(String s) {
+  // Fast path for standard YYYY-MM-DDTHH:MM...
+  if (s.length >= 16) {
+    final int sep = s.codeUnitAt(10);
+    if ((sep == 84 || sep == 116 || sep == 32) &&
+        s.codeUnitAt(13) == 58 &&
+        s.codeUnitAt(11) >= 48 &&
+        s.codeUnitAt(11) <= 57 &&
+        s.codeUnitAt(12) >= 48 &&
+        s.codeUnitAt(12) <= 57 &&
+        s.codeUnitAt(14) >= 48 &&
+        s.codeUnitAt(14) <= 57 &&
+        s.codeUnitAt(15) >= 48 &&
+        s.codeUnitAt(15) <= 57) {
+      return true;
+    }
+  }
+  return _isoTimeRe.hasMatch(s);
+}
+
+/// Same semantics as [passStartTime], but keeps UTC instants as UTC without
+/// converting through the host OS local timezone table.
+DateTime? passStartInstant(WalletPassItem item) {
+  if (item case FlightPassItem(:final pass)) {
+    return pass.departAt?.instant;
+  }
+  final String? isoRaw = switch (item) {
+    TrainPassItem(:final ticket) => ticket.departAt,
+    MoviePassItem(:final pass) => pass.showAt,
+    BusPassItem(:final pass) => pass.departAt,
+    FlightPassItem() => null,
+  };
+  if (isoRaw != null && isoRaw.isNotEmpty && _hasIsoTime(isoRaw)) {
+    final parsed = PassActivityDate.parseInstant(isoRaw);
+    if (parsed != null) return parsed;
+  }
+  return passStartTime(item);
+}
+
 /// Only claims an upcoming time when both a date and a time are available.
 /// Date-only values must not silently become a midnight departure.
 DateTime? passStartTime(WalletPassItem item) {
@@ -71,16 +116,17 @@ DateTime? passStartTime(WalletPassItem item) {
     BusPassItem(:final pass) => (pass.departAt, pass.departTime),
     FlightPassItem() => (null, ''),
   };
-  if (raw.$1 != null && RegExp(r'[Tt ]\d{2}:\d{2}').hasMatch(raw.$1!)) {
-    final parsed = PassActivityDate.parse(raw.$1);
+  final String? isoRaw = raw.$1;
+  if (isoRaw != null && isoRaw.isNotEmpty && _hasIsoTime(isoRaw)) {
+    final parsed = PassActivityDate.parse(isoRaw);
     if (parsed != null) return parsed;
   }
   final date = PassActivityDate.of(item);
-  final match = RegExp(
-    r'^(\d{1,2}):(\d{2})\s*(AM|PM)?$',
-    caseSensitive: false,
-  ).firstMatch(raw.$2.trim());
-  if (date == null || match == null) return null;
+  if (date == null) return null;
+  final String clockRaw = raw.$2.trim();
+  if (clockRaw.isEmpty) return null;
+  final match = _clockTimeRe.firstMatch(clockRaw);
+  if (match == null) return null;
   var hour = int.parse(match[1]!);
   final minute = int.parse(match[2]!);
   final meridiem = match[3]?.toUpperCase();

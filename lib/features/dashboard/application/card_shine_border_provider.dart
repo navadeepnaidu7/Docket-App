@@ -5,8 +5,8 @@ const _kCardShineBorderKey = 'experimental_card_shine_border';
 
 final cardShineBorderProvider =
     StateNotifierProvider<CardShineBorderNotifier, bool>(
-  (ref) => CardShineBorderNotifier(),
-);
+      (ref) => CardShineBorderNotifier(),
+    );
 
 class CardShineBorderNotifier extends StateNotifier<bool> {
   CardShineBorderNotifier() : super(false) {

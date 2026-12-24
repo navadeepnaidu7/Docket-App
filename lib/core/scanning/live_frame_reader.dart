@@ -134,17 +134,47 @@ class LiveFrameReader {
 }
 
 /// The guide frame drawn over a full-screen preview, as fractions of the
-/// screen. Every scanner draws a card-shaped guide with the same inset.
-Rect cardGuideRegion(Size screen, {double inset = 24, double aspect = 1.586}) {
+/// screen (or of the upright camera frame when [frameAspectRatio] is given).
+/// Every scanner draws a card-shaped guide with the same inset.
+Rect cardGuideRegion(
+  Size screen, {
+  double inset = 24,
+  double aspect = 1.586,
+  double verticalCenterFactor = 0.47,
+  double? frameAspectRatio,
+}) {
   if (screen.isEmpty) return const Rect.fromLTRB(0, 0, 1, 1);
-  final double width = screen.width - inset * 2;
+  final double width = (screen.width - inset * 2).clamp(1.0, screen.width);
   final double height = width / aspect;
-  final double top = (screen.height - height) / 2;
+  final double top = (screen.height * verticalCenterFactor) - (height / 2);
+
+  if (frameAspectRatio != null && frameAspectRatio > 0) {
+    // Map screen rect through BoxFit.cover of an upright camera frame whose
+    // aspect ratio (width / height) is [frameAspectRatio].
+    final double screenAspect = screen.width / screen.height;
+    final double renderedW;
+    final double renderedH;
+    if (frameAspectRatio > screenAspect) {
+      renderedH = screen.height;
+      renderedW = renderedH * frameAspectRatio;
+    } else {
+      renderedW = screen.width;
+      renderedH = renderedW / frameAspectRatio;
+    }
+    final double ox = (screen.width - renderedW) * 0.5;
+    final double oy = (screen.height - renderedH) * 0.5;
+    final double left = ((inset - ox) / renderedW).clamp(0.0, 1.0);
+    final double normTop = ((top - oy) / renderedH).clamp(0.0, 1.0);
+    final double right = ((inset + width - ox) / renderedW).clamp(left, 1.0);
+    final double bottom = ((top + height - oy) / renderedH).clamp(normTop, 1.0);
+    return Rect.fromLTRB(left, normTop, right, bottom);
+  }
+
   return Rect.fromLTWH(
     inset / screen.width,
-    top / screen.height,
+    (top / screen.height).clamp(0.0, 1.0),
     width / screen.width,
-    height / screen.height,
+    (height / screen.height).clamp(0.0, 1.0),
   );
 }
 

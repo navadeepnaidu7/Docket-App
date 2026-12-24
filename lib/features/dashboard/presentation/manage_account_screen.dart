@@ -30,16 +30,19 @@ class ManageAccountScreen extends ConsumerWidget {
     final AccountProfile profile = ref.watch(accountProfileProvider);
     final ProfileAvatarShape shape = ref.watch(profileAvatarShapeProvider);
 
-    final Color bg =
-        isDark ? const Color(0xFF0A0A0D) : theme.scaffoldBackgroundColor;
-    final Color ink =
-        isDark ? const Color(0xFFF2F2F7) : const Color(0xFF1C1C1E);
-    final Color muted =
-        isDark ? const Color(0xFF8E8E93) : const Color(0xFF8E8E93);
-    final Color surface =
-        isDark ? const Color(0xFF16161A) : Colors.white;
-    final Color hairline =
-        (isDark ? Colors.white : Colors.black).withValues(alpha: 0.08);
+    final Color bg = isDark
+        ? const Color(0xFF0A0A0D)
+        : theme.scaffoldBackgroundColor;
+    final Color ink = isDark
+        ? const Color(0xFFF2F2F7)
+        : const Color(0xFF1C1C1E);
+    final Color muted = isDark
+        ? const Color(0xFF8E8E93)
+        : const Color(0xFF8E8E93);
+    final Color surface = isDark ? const Color(0xFF16161A) : Colors.white;
+    final Color hairline = (isDark ? Colors.white : Colors.black).withValues(
+      alpha: 0.08,
+    );
 
     final String name = (session.displayName ?? '').trim().isEmpty
         ? 'Your account'
@@ -268,10 +271,7 @@ class _AccountAvatar extends StatelessWidget {
 
     final String photo = (photoBase64 ?? '').trim();
     final String url = (photoUrl ?? '').trim();
-    final List<Color> colors = avatarMeshColors(
-      seed: meshSeed,
-      washes: washes,
-    );
+    final List<Color> colors = avatarMeshColors(seed: meshSeed, washes: washes);
     final double phase = meshPhaseForSeed(meshSeed);
     final Widget mesh = CustomPaint(
       painter: AvatarMeshPainter(colors: colors, phase: phase),
@@ -379,8 +379,9 @@ class _Field extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
-    final Color ink =
-        isDark ? const Color(0xFFF2F2F7) : const Color(0xFF1C1C1E);
+    final Color ink = isDark
+        ? const Color(0xFFF2F2F7)
+        : const Color(0xFF1C1C1E);
     final Color placeholder = const Color(0xFF8E8E93);
     final bool filled = value != null && value!.isNotEmpty;
 
@@ -420,7 +421,9 @@ class _Field extends StatelessWidget {
                           fontSize: 16,
                           fontWeight: FontWeight.w400,
                           letterSpacing: -0.2,
-                          color: filled ? ink : placeholder.withValues(alpha: 0.75),
+                          color: filled
+                              ? ink
+                              : placeholder.withValues(alpha: 0.75),
                         ),
                       ),
                     ),
@@ -437,12 +440,7 @@ class _Field extends StatelessWidget {
           ),
         ),
         if (showDivider)
-          Divider(
-            height: 0.5,
-            thickness: 0.5,
-            indent: 16,
-            color: hairline,
-          ),
+          Divider(height: 0.5, thickness: 0.5, indent: 16, color: hairline),
       ],
     );
   }
@@ -596,8 +594,9 @@ class _AccountTextEditSheetState extends State<_AccountTextEditSheet> {
   @override
   Widget build(BuildContext context) {
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
-    final Color ink =
-        isDark ? const Color(0xFFF2F2F7) : const Color(0xFF1C1C1E);
+    final Color ink = isDark
+        ? const Color(0xFFF2F2F7)
+        : const Color(0xFF1C1C1E);
     final double bottomInset = MediaQuery.viewInsetsOf(context).bottom;
 
     return Padding(
@@ -626,9 +625,7 @@ class _AccountTextEditSheetState extends State<_AccountTextEditSheet> {
                     : (String v) => Navigator.of(context).pop(v),
                 inputFormatters: widget.maxLength == 3
                     ? <TextInputFormatter>[
-                        FilteringTextInputFormatter.allow(
-                          RegExp(r'[A-Za-z]'),
-                        ),
+                        FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z]')),
                         LengthLimitingTextInputFormatter(3),
                       ]
                     : null,
@@ -640,9 +637,7 @@ class _AccountTextEditSheetState extends State<_AccountTextEditSheet> {
                 ),
                 decoration: InputDecoration(
                   hintText: widget.title,
-                  hintStyle: AppFonts.ui(
-                    color: const Color(0xFF8E8E93),
-                  ),
+                  hintStyle: AppFonts.ui(color: const Color(0xFF8E8E93)),
                   counterText: '',
                   filled: true,
                   fillColor: isDark

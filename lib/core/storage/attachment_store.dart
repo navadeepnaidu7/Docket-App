@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math';
-import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart';
@@ -20,7 +20,7 @@ class _EncryptParams {
     required this.keyBytes,
   });
 
-  final Uint8List cleartext;
+  final TransferableTypedData cleartext;
   final Uint8List keyBytes;
 }
 
@@ -30,7 +30,7 @@ class _DecryptParams {
     required this.keyBytes,
   });
 
-  final Uint8List encryptedData;
+  final TransferableTypedData encryptedData;
   final Uint8List keyBytes;
 }
 
@@ -52,38 +52,57 @@ String _basenamePath(String fullPath) {
 ///
 /// Encrypted payload format on disk:
 /// [12-byte nonce] + [ciphertext] + [16-byte GCM tag].
-Future<Uint8List> _encryptPayloadOffIsolate(_EncryptParams params) async {
+Future<TransferableTypedData> _encryptPayloadOffIsolate(
+  _EncryptParams params,
+) async {
+  final Uint8List clear = params.cleartext.materialize().asUint8List();
   final algorithm = Cryptography.instance.aesGcm();
   final secretKey = SecretKey(params.keyBytes);
   final nonce = algorithm.newNonce();
 
   final secretBox = await algorithm.encrypt(
-    params.cleartext,
+    clear,
     secretKey: secretKey,
     nonce: nonce,
   );
 
-  final builder = BytesBuilder(copy: false);
-  builder.add(secretBox.nonce);
-  builder.add(secretBox.cipherText);
-  builder.add(secretBox.mac.bytes);
-  return builder.toBytes();
+  final out = Uint8List(
+    secretBox.nonce.length +
+        secretBox.cipherText.length +
+        secretBox.mac.bytes.length,
+  );
+  out.setRange(0, secretBox.nonce.length, secretBox.nonce);
+  final int cipherStart = secretBox.nonce.length;
+  out.setRange(
+    cipherStart,
+    cipherStart + secretBox.cipherText.length,
+    secretBox.cipherText,
+  );
+  out.setRange(
+    cipherStart + secretBox.cipherText.length,
+    out.length,
+    secretBox.mac.bytes,
+  );
+  return TransferableTypedData.fromList(<Uint8List>[out]);
 }
 
 /// Runs AES-GCM 256-bit decryption off the main UI isolate via compute.
 ///
 /// Expects layout: [12-byte nonce] + [ciphertext] + [16-byte GCM tag].
-Future<Uint8List> _decryptPayloadOffIsolate(_DecryptParams params) async {
-  final raw = params.encryptedData;
+Future<TransferableTypedData> _decryptPayloadOffIsolate(
+  _DecryptParams params,
+) async {
+  final Uint8List raw = params.encryptedData.materialize().asUint8List();
   if (raw.length < 28) {
     throw const FormatException(
       'Attachment file is corrupted or too short for encrypted payload.',
     );
   }
 
-  final nonce = raw.sublist(0, 12);
-  final ciphertext = raw.sublist(12, raw.length - 16);
-  final macBytes = raw.sublist(raw.length - 16);
+  // Zero-copy views avoid cloning up to 25 MB of ciphertext before decrypting.
+  final nonce = Uint8List.sublistView(raw, 0, 12);
+  final ciphertext = Uint8List.sublistView(raw, 12, raw.length - 16);
+  final macBytes = Uint8List.sublistView(raw, raw.length - 16);
 
   final algorithm = Cryptography.instance.aesGcm();
   final secretBox = SecretBox(
@@ -97,7 +116,10 @@ Future<Uint8List> _decryptPayloadOffIsolate(_DecryptParams params) async {
     secretKey: SecretKey(params.keyBytes),
   );
 
-  return Uint8List.fromList(decrypted);
+  final Uint8List out = decrypted is Uint8List
+      ? decrypted
+      : Uint8List.fromList(decrypted);
+  return TransferableTypedData.fromList(<Uint8List>[out]);
 }
 
 /// Encrypted file store for ID document attachments.
@@ -140,6 +162,7 @@ class AttachmentStore {
   /// every other document's decrypted bytes with them.
   final LinkedHashMap<String, Uint8List> _lruCache =
       LinkedHashMap<String, Uint8List>();
+  final _pendingReads = <String, Future<Uint8List>>{};
 
   static String _cacheKey(String docId, String attachmentId) =>
       '$docId/$attachmentId';
@@ -153,6 +176,18 @@ class AttachmentStore {
   /// Clears the in-memory decrypted bytes LRU cache.
   void clearCache() {
     _lruCache.clear();
+    _pendingReads.clear();
+  }
+
+  void clearDocumentCache(String docId) {
+    final prefix = '$docId/';
+    _lruCache.removeWhere((key, _) => key.startsWith(prefix));
+    _pendingReads.removeWhere((key, _) => key.startsWith(prefix));
+  }
+
+  void _evict(String key) {
+    _lruCache.remove(key);
+    _pendingReads.remove(key);
   }
 
   void _touchCache(String id, Uint8List bytes) {
@@ -405,11 +440,6 @@ class AttachmentStore {
     final keyBytes = await _getOrCreateKey();
     final Uint8List rawBytes = await file.readAsBytes();
 
-    if (kind == IdAttachmentKind.image) {
-      // TODO(phase-1): downscale image on write (long edge 2048px, JPEG q85)
-      // when an image processing dependency is added in a future phase.
-    }
-
     final attachment = IdAttachment(
       kind: kind,
       fileName: '',
@@ -421,10 +451,14 @@ class AttachmentStore {
     final relativeFileName = '${attachment.id}.enc';
     final finalAttachment = attachment.copyWith(fileName: relativeFileName);
 
-    final encryptedBytes = await compute(
+    final encryptedTransfer = await compute(
       _encryptPayloadOffIsolate,
-      _EncryptParams(cleartext: rawBytes, keyBytes: keyBytes),
+      _EncryptParams(
+        cleartext: TransferableTypedData.fromList(<Uint8List>[rawBytes]),
+        keyBytes: keyBytes,
+      ),
     );
+    final encryptedBytes = encryptedTransfer.materialize().asUint8List();
 
     final docDir = await _dirFor(docId);
     final targetFile = File(_joinPath(docDir.path, relativeFileName));
@@ -437,13 +471,31 @@ class AttachmentStore {
   ///
   /// Results are cached in [_lruCache]. Decrypt failures surface as errors
   /// and NEVER cause disk files to be deleted.
-  Future<Uint8List> resolveBytes(String docId, IdAttachment a) async {
+  Future<Uint8List> resolveBytes(String docId, IdAttachment a) {
     final cacheKey = _cacheKey(docId, a.id);
     final cached = _getFromCache(cacheKey);
-    if (cached != null) {
-      return cached;
-    }
+    if (cached != null) return Future.value(cached);
 
+    // The thumbnail and hero can request the same file in one frame. Share
+    // the disk read and decryption, but never retain failures or let an old
+    // request repopulate the cache after a clear, removal or newer request.
+    return _pendingReads.putIfAbsent(cacheKey, () {
+      late final Future<Uint8List> read;
+      read = _readBytes(docId, a).then((bytes) {
+        if (identical(_pendingReads[cacheKey], read)) {
+          _touchCache(cacheKey, bytes);
+        }
+        return bytes;
+      }).whenComplete(() {
+        if (identical(_pendingReads[cacheKey], read)) {
+          _pendingReads.remove(cacheKey);
+        }
+      });
+      return read;
+    });
+  }
+
+  Future<Uint8List> _readBytes(String docId, IdAttachment a) async {
     final keyBytes = await _requireKey();
     final docDir = await _dirFor(docId);
     final file = File(_joinPath(docDir.path, a.fileName));
@@ -456,13 +508,16 @@ class AttachmentStore {
     }
 
     final encryptedBytes = await file.readAsBytes();
-    final decrypted = await compute(
+    final decryptedTransfer = await compute(
       _decryptPayloadOffIsolate,
-      _DecryptParams(encryptedData: encryptedBytes, keyBytes: keyBytes),
+      _DecryptParams(
+        encryptedData: TransferableTypedData.fromList(<Uint8List>[
+          encryptedBytes,
+        ]),
+        keyBytes: keyBytes,
+      ),
     );
-
-    _touchCache(cacheKey, decrypted);
-    return decrypted;
+    return decryptedTransfer.materialize().asUint8List();
   }
 
   /// Deletes a single attachment file from disk.
@@ -470,12 +525,13 @@ class AttachmentStore {
     final completer = Completer<void>();
     _saveQueue = _saveQueue.then((_) async {
       try {
-        _lruCache.remove(_cacheKey(docId, a.id));
+        _evict(_cacheKey(docId, a.id));
         final docDir = await _dirFor(docId);
         final file = File(_joinPath(docDir.path, a.fileName));
         if (await file.exists()) {
           await file.delete();
         }
+        _evict(_cacheKey(docId, a.id));
         completer.complete();
       } catch (e, st) {
         completer.completeError(e, st);
@@ -489,12 +545,12 @@ class AttachmentStore {
     final completer = Completer<void>();
     _saveQueue = _saveQueue.then((_) async {
       try {
-        final String prefix = '$docId/';
-        _lruCache.removeWhere((String key, _) => key.startsWith(prefix));
+        clearDocumentCache(docId);
         final docDir = await _dirFor(docId);
         if (await docDir.exists()) {
           await docDir.delete(recursive: true);
         }
+        clearDocumentCache(docId);
         completer.complete();
       } catch (e, st) {
         completer.completeError(e, st);

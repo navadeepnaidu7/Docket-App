@@ -19,6 +19,7 @@ class ScanMorphShaders {
   static const String scanBeamAsset = 'assets/shaders/document_scan_beam.frag';
   static const String portalMorphAsset =
       'assets/shaders/portal_morph_transition.frag';
+  static const String cardBloomAsset = 'assets/shaders/card_bloom_veil.frag';
 
   static Future<ScanMorphProgramBundle?>? _pending;
   static ScanMorphProgramBundle? _cached;
@@ -36,17 +37,22 @@ class ScanMorphShaders {
         <Future<ui.FragmentProgram>>[
           ui.FragmentProgram.fromAsset(scanBeamAsset),
           ui.FragmentProgram.fromAsset(portalMorphAsset),
+          ui.FragmentProgram.fromAsset(cardBloomAsset),
         ],
       );
       final ui.FragmentProgram scanProgram = results[0];
       final ui.FragmentProgram portalProgram = results[1];
+      final ui.FragmentProgram cardBloomProgram = results[2];
 
       final bool fboFlipY = await _probeFboSamplerFlipY(scanProgram);
       final bool decodedFlipY = await _probeDecodedSamplerFlipY(scanProgram);
+      final ui.Image placeholder = await _createPlaceholderImage();
 
       _cached = ScanMorphProgramBundle(
         scanBeam: scanProgram,
         portalMorph: portalProgram,
+        cardBloom: cardBloomProgram,
+        placeholderImage: placeholder,
         fboSamplerFlipY: fboFlipY,
         decodedSamplerFlipY: decodedFlipY,
       );
@@ -188,18 +194,37 @@ class ScanMorphShaders {
       shImg.dispose();
     }
   }
+
+  static Future<ui.Image> _createPlaceholderImage() async {
+    final ui.PictureRecorder rec = ui.PictureRecorder();
+    final Canvas c = Canvas(rec, const Rect.fromLTWH(0, 0, 2, 2));
+    c.drawRect(
+      const Rect.fromLTWH(0, 0, 2, 2),
+      Paint()..color = const Color(0xFF000000),
+    );
+    final ui.Picture pic = rec.endRecording();
+    final ui.Image img = await pic.toImage(2, 2);
+    pic.dispose();
+    return img;
+  }
 }
 
 class ScanMorphProgramBundle {
   const ScanMorphProgramBundle({
     required this.scanBeam,
     required this.portalMorph,
+    required this.cardBloom,
+    required this.placeholderImage,
     required this.fboSamplerFlipY,
     required this.decodedSamplerFlipY,
   });
 
   final ui.FragmentProgram scanBeam;
   final ui.FragmentProgram portalMorph;
+  final ui.FragmentProgram cardBloom;
+
+  /// App-lifetime 2x2 dummy image bound when a shader's sampler is inactive.
+  final ui.Image placeholderImage;
 
   /// True when offscreen FBO images (`toImage()`) sample upside-down in GLSL.
   final bool fboSamplerFlipY;

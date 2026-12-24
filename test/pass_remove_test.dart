@@ -71,14 +71,16 @@ void main() {
       );
       addTearDown(container.dispose);
 
-      final List<WalletPassItem> loaded =
-          await container.read(passListProvider.future);
+      final List<WalletPassItem> loaded = await container.read(
+        passListProvider.future,
+      );
       expect(loaded.length, 2);
 
       await container.read(passListProvider.notifier).removePass(removedId);
 
-      final List<WalletPassItem> after =
-          container.read(passListProvider).requireValue;
+      final List<WalletPassItem> after = container
+          .read(passListProvider)
+          .requireValue;
       expect(after.map((WalletPassItem p) => p.id), <String>[keptId]);
       expect(await repo.fetchPassById(removedId), isNull);
     });
@@ -101,10 +103,13 @@ void main() {
         throwsA(same(error)),
       );
 
-      final List<WalletPassItem> after =
-          container.read(passListProvider).requireValue;
-      expect(after.map((WalletPassItem p) => p.id).toList(),
-          seed.map((WalletPassItem p) => p.id).toList());
+      final List<WalletPassItem> after = container
+          .read(passListProvider)
+          .requireValue;
+      expect(
+        after.map((WalletPassItem p) => p.id).toList(),
+        seed.map((WalletPassItem p) => p.id).toList(),
+      );
     });
   });
 
@@ -128,11 +133,8 @@ void main() {
                   body: Builder(
                     builder: (BuildContext context) {
                       return TextButton(
-                        onPressed: () => confirmAndRemovePass(
-                          context,
-                          ref,
-                          seed.first,
-                        ),
+                        onPressed: () =>
+                            confirmAndRemovePass(context, ref, seed.first),
                         child: const Text('go'),
                       );
                     },
@@ -182,11 +184,8 @@ void main() {
                   body: Builder(
                     builder: (BuildContext context) {
                       return TextButton(
-                        onPressed: () => confirmAndRemovePass(
-                          context,
-                          ref,
-                          seed.first,
-                        ),
+                        onPressed: () =>
+                            confirmAndRemovePass(context, ref, seed.first),
                         child: const Text('go'),
                       );
                     },

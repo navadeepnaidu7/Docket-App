@@ -45,11 +45,13 @@ class AadhaarCardFront extends StatelessWidget {
     final String dob = document.dateOfBirth.isEmpty
         ? '15/08/1992'
         : formatIdDate(document.dateOfBirth);
-    final String gender =
-        document.gender.isEmpty ? 'MALE' : document.gender.toUpperCase();
+    final String gender = document.gender.isEmpty
+        ? 'MALE'
+        : document.gender.toUpperCase();
     final String genderHi = _genderHindi(gender);
-    final String genderDisplay =
-        genderHi.isNotEmpty ? '$genderHi / $gender' : gender;
+    final String genderDisplay = genderHi.isNotEmpty
+        ? '$genderHi / $gender'
+        : gender;
 
     return Container(
       decoration: BoxDecoration(
@@ -70,14 +72,14 @@ class AadhaarCardFront extends StatelessWidget {
           children: [
             // Decorative green curves in the bottom-right
             Positioned.fill(
-              child: CustomPaint(
-                  painter: const AadhaarGreenCurvesPainter()),
+              child: CustomPaint(painter: const AadhaarGreenCurvesPainter()),
             ),
 
             // Decorative orange curves in the top-left
             Positioned.fill(
               child: CustomPaint(
-                  painter: const AadhaarOrangeCurvesPainter(mirrored: true)),
+                painter: const AadhaarOrangeCurvesPainter(mirrored: true),
+              ),
             ),
 
             // Subtle saffron wash — top-left area
@@ -351,17 +353,20 @@ class AadhaarCardFront extends StatelessWidget {
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Container(
-                                      height: 2.5,
-                                      width: 55,
-                                      color: const Color(0xFFFF9933)),
+                                    height: 2.5,
+                                    width: 55,
+                                    color: const Color(0xFFFF9933),
+                                  ),
                                   Container(
-                                      height: 2.5,
-                                      width: 55,
-                                      color: const Color(0xFFFFFFFF)),
+                                    height: 2.5,
+                                    width: 55,
+                                    color: const Color(0xFFFFFFFF),
+                                  ),
                                   Container(
-                                      height: 2.5,
-                                      width: 55,
-                                      color: const Color(0xFF138808)),
+                                    height: 2.5,
+                                    width: 55,
+                                    color: const Color(0xFF138808),
+                                  ),
                                 ],
                               ),
                             ),
@@ -379,8 +384,9 @@ class AadhaarCardFront extends StatelessWidget {
                                   TextSpan(text: 'मेरा '),
                                   TextSpan(
                                     text: 'आधार',
-                                    style:
-                                        TextStyle(fontWeight: FontWeight.w900),
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w900,
+                                    ),
                                   ),
                                   TextSpan(text: ', मेरी पहचान'),
                                 ],
@@ -408,15 +414,23 @@ class AadhaarCardFront extends StatelessWidget {
                                 Color(0xFFBDD7EE),
                                 Color(0xFFE2F0D9),
                               ],
-                              stops: [0.0, 0.15, 0.3, 0.45, 0.6, 0.75, 0.9, 1.0],
+                              stops: [
+                                0.0,
+                                0.15,
+                                0.3,
+                                0.45,
+                                0.6,
+                                0.75,
+                                0.9,
+                                1.0,
+                              ],
                             ),
-                            border: Border.all(
-                              color: Colors.white,
-                              width: 1.5,
-                            ),
+                            border: Border.all(color: Colors.white, width: 1.5),
                             boxShadow: [
                               BoxShadow(
-                                color: const Color(0xFFBDD7EE).withValues(alpha: 0.6),
+                                color: const Color(
+                                  0xFFBDD7EE,
+                                ).withValues(alpha: 0.6),
                                 blurRadius: 8,
                                 spreadRadius: 1,
                               ),
@@ -456,8 +470,8 @@ class AadhaarCardBack extends StatelessWidget {
     final String formattedNum = aadhaarNum.length == 12
         ? '${aadhaarNum.substring(0, 4)} ${aadhaarNum.substring(4, 8)} ${aadhaarNum.substring(8, 12)}'
         : (document.documentNumber.isEmpty
-            ? 'XXXX XXXX XXXX'
-            : document.documentNumber);
+              ? 'XXXX XXXX XXXX'
+              : document.documentNumber);
 
     return Container(
       decoration: BoxDecoration(
@@ -643,17 +657,20 @@ class AadhaarCardBack extends StatelessWidget {
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Container(
-                                      height: 2,
-                                      width: 40,
-                                      color: const Color(0xFFFF9933)),
+                                    height: 2,
+                                    width: 40,
+                                    color: const Color(0xFFFF9933),
+                                  ),
                                   Container(
-                                      height: 2,
-                                      width: 40,
-                                      color: const Color(0xFFFFFFFF)),
+                                    height: 2,
+                                    width: 40,
+                                    color: const Color(0xFFFFFFFF),
+                                  ),
                                   Container(
-                                      height: 2,
-                                      width: 40,
-                                      color: const Color(0xFF138808)),
+                                    height: 2,
+                                    width: 40,
+                                    color: const Color(0xFF138808),
+                                  ),
                                 ],
                               ),
                             ),

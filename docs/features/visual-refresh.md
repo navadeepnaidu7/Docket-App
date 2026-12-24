@@ -47,9 +47,9 @@ flows were removed the same day; they remain in git history before this change.
   camera pairing). A black page, one graphite object with hairline edges and a sheen that
   shifts hue as it turns, a faint violet and amber glow, and solid white kept for the one
   thing to look at. Copy is a white line running into grey.
-- Controls are one compact solid white button and Skip as small text under it, always in the
-  same place. The button is as wide as its label and widens for Continue with Google. Decided
-  17 December 2026 over two full-width pills, which gave leaving the same weight as going on.
+- Get Started is the only action on the welcome page. Its wide, centred white button
+  narrows into Continue on the right as the page turns. Skip fades in as small grey text
+  on the left. Swiping back reverses the same motion.
 - On the order page, four brand marks alternate with flight, train, cinema and bus
   symbols. Their eight dotted trails form a 72-point ring and open into a pass stack.
   The introduction plays once. Each pass carries a single centred mark. As the front pass
@@ -62,8 +62,16 @@ flows were removed the same day; they remain in git history before this change.
   `graphite_kit.dart` holds the materials and objects, `graphite_scenes.dart` the six
   illustrations, `graphite_pages.dart` the copy and its timing.
 - Flow: welcome, documents on this phone, passes adding themselves, live updates, order,
-  then "You're All Set" with Google sign-in or Not Now. One phone is shared by the middle
+  a static account page, then "You're All Set". One phone is shared by the middle
   three pages and turns between poses while its contents dissolve through blur.
+- Feature Skip leads to Create an account. This full-screen step offers Google sign-in,
+  a guest choice, Contact support and [Terms of Service](https://docket.navadeepnaidu.com/terms-of-service).
+  Cancellation or an error leaves the user here. Only an explicit guest choice or
+  successful sign-in starts the final animation. The ring, title and Enter Docket
+  button are centred together. The check finishes drawing before the heading appears,
+  followed by the button. Reduced motion skips the wait. On short displays the ring
+  shrinks to keep the action in reach. Enter Docket completes onboarding and opens
+  the wallet. The standalone preview simulates sign-in and replays on entry.
 - Words named by an illustration turn from grey to white as it happens, once, and stay lit.
 - Pages are one continuous value: swiping scrubs the dissolve, buttons release a spring, and
   Skip removes the pages in between so Back returns to where the user left.

@@ -27,6 +27,7 @@ class _MembershipHorizonState extends State<MembershipHorizon>
     vsync: this,
     duration: const Duration(milliseconds: 1350),
   );
+  late final Listenable _repaint = Listenable.merge([_light, _bloom]);
   bool _entered = false;
 
   @override
@@ -60,17 +61,15 @@ class _MembershipHorizonState extends State<MembershipHorizon>
     return IgnorePointer(
       child: ExcludeSemantics(
         child: RepaintBoundary(
-          child: AnimatedBuilder(
-            animation: Listenable.merge([_light, _bloom]),
-            builder: (context, _) => CustomPaint(
-              painter: _HorizonLight(
-                background: background,
-                dark: dark,
-                phase: _light.value * 2 * math.pi,
-                bloom: Curves.easeOutCubic.transform(_bloom.value),
-              ),
-              child: const SizedBox.expand(),
+          child: CustomPaint(
+            painter: _HorizonLight(
+              background: background,
+              dark: dark,
+              light: _light,
+              bloomCtrl: _bloom,
+              repaint: _repaint,
             ),
+            child: const SizedBox.expand(),
           ),
         ),
       ),
@@ -79,82 +78,87 @@ class _MembershipHorizonState extends State<MembershipHorizon>
 }
 
 class _HorizonLight extends CustomPainter {
-  const _HorizonLight({
+  _HorizonLight({
     required this.background,
     required this.dark,
-    required this.phase,
-    required this.bloom,
+    required this.light,
+    required this.bloomCtrl,
+    required super.repaint,
   });
 
   static const colors = MembershipHorizon.palette;
+  static final List<Color> _lightModeColors = colors.map((c) {
+    final hsl = HSLColor.fromColor(c);
+    return hsl.withSaturation(hsl.saturation * 0.6).toColor();
+  }).toList(growable: false);
+
   final Color background;
   final bool dark;
-  final double phase;
-  final double bloom;
+  final Animation<double> light;
+  final Animation<double> bloomCtrl;
+
+  final Paint _outerPaint = Paint();
+  final Paint _innerPaint = Paint();
 
   @override
   void paint(Canvas canvas, Size size) {
+    final double bloom = Curves.easeOutCubic.transform(bloomCtrl.value);
     if (bloom == 0) return;
-    final radius = size.width * 0.76;
-    final center = Offset(size.width / 2, size.height * 0.23 + radius);
-    final circle = Rect.fromCircle(center: center, radius: radius);
-    Color tint(int i, double strength) {
-      final source = HSLColor.fromColor(colors[i % colors.length]);
-      final color = dark
-          ? source.toColor()
-          : source.withSaturation(source.saturation * 0.6).toColor();
-      return Color.lerp(background, color, strength * bloom)!;
-    }
+    final double phase = light.value * 2 * math.pi;
+    final double radius = size.width * 0.76;
+    // Feather extends outer radius cleanly without a sigma=32 GPU blur pass.
+    final double outerRadius = radius + 48;
+    final Offset center = Offset(size.width / 2, size.height * 0.23 + radius);
+    final Rect circle = Rect.fromCircle(center: center, radius: outerRadius);
+    final List<Color> baseColors = dark ? colors : _lightModeColors;
 
-    final strength = dark ? 0.48 : 0.24;
+    Color tint(int i, double strength) =>
+        Color.lerp(background, baseColors[i % baseColors.length], strength * bloom)!;
+
+    final double strength = dark ? 0.48 : 0.24;
+    final double sinPhase = math.sin(phase) * 0.06;
     canvas.save();
     canvas.clipRect(Offset.zero & size);
     // The light expands from below the screen, without moving any content.
-    final scale = 0.78 + 0.22 * bloom;
+    final double scale = 0.78 + 0.22 * bloom;
     canvas.translate(
       size.width / 2,
       size.height + size.height * 0.2 * (1 - bloom),
     );
     canvas.scale(scale);
     canvas.translate(-size.width / 2, -size.height);
-    canvas.drawCircle(
-      center,
-      radius,
-      Paint()
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 32)
-        ..shader = RadialGradient(
-          center: Alignment(math.sin(phase) * 0.06, -0.92),
-          radius: 0.78,
-          colors: [
-            tint(0, strength),
-            tint(1, strength * 0.55),
-            tint(1, strength * 0.06),
-          ],
-          stops: const [0, 0.50, 1],
-        ).createShader(circle),
-    );
+    _outerPaint.shader = RadialGradient(
+      center: Alignment(sinPhase, -0.88),
+      radius: 0.78,
+      colors: [
+        tint(0, strength),
+        tint(1, strength * 0.55),
+        tint(1, strength * 0.08),
+        background.withValues(alpha: 0),
+      ],
+      stops: const [0, 0.48, 0.86, 1],
+    ).createShader(circle);
+    canvas.drawCircle(center, outerRadius, _outerPaint);
+
     // A broad inner reflection changes gently without moving the silhouette.
-    canvas.drawCircle(
-      center,
-      radius,
-      Paint()
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 32)
-        ..shader = RadialGradient(
-          center: Alignment(0.12 + math.sin(phase) * 0.06, -0.88),
-          radius: 0.48,
-          colors: [
-            colors.last.withValues(alpha: (dark ? 0.09 : 0.04) * bloom),
-            colors.last.withValues(alpha: 0),
-          ],
-        ).createShader(circle),
-    );
+    _innerPaint.shader = RadialGradient(
+      center: Alignment(0.12 + sinPhase, -0.84),
+      radius: 0.50,
+      colors: [
+        colors.last.withValues(alpha: (dark ? 0.09 : 0.04) * bloom),
+        colors.last.withValues(alpha: (dark ? 0.03 : 0.015) * bloom),
+        colors.last.withValues(alpha: 0),
+      ],
+      stops: const [0, 0.65, 1],
+    ).createShader(circle);
+    canvas.drawCircle(center, outerRadius, _innerPaint);
     canvas.restore();
   }
 
   @override
   bool shouldRepaint(_HorizonLight old) =>
-      phase != old.phase ||
-      bloom != old.bloom ||
       background != old.background ||
-      dark != old.dark;
+      dark != old.dark ||
+      light != old.light ||
+      bloomCtrl != old.bloomCtrl;
 }

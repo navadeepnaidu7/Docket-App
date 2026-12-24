@@ -79,9 +79,7 @@ class ManageCardsView extends ConsumerWidget {
         parent: AlwaysScrollableScrollPhysics(),
       ),
       slivers: <Widget>[
-        SliverToBoxAdapter(
-          child: _ManageCaption(count: items.length),
-        ),
+        SliverToBoxAdapter(child: _ManageCaption(count: items.length)),
         SliverPadding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
           sliver: DecoratedSliver(
@@ -222,11 +220,7 @@ class _ManageRow extends StatelessWidget {
       // the caption already names.
       child: ReorderableDelayedDragStartListener(
         index: index,
-        child: WalletRowTile(
-          item: item,
-          onTap: onReveal,
-          showDivider: !isLast,
-        ),
+        child: WalletRowTile(item: item, onTap: onReveal, showDivider: !isLast),
       ),
     );
   }

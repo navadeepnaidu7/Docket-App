@@ -3,20 +3,25 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:camera/camera.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../../../core/haptics/haptic_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/widgets/scan_morph/scan_morph_shaders.dart';
 import '../../../shared/widgets/scan_morph/scan_morph_stage.dart';
+import '../../../shared/widgets/scanner/scanner_card_bloom.dart';
 import '../../../shared/widgets/scanner/scanner_chrome.dart';
+import '../../../shared/widgets/scanner/scanner_cropper.dart';
 import '../application/mrz_scanner_service.dart';
 import '../domain/mrz_result.dart';
 
 /// The screen returns a raw [MrzResult]; confirming it is the flow's job,
 /// so there is no review state here any more.
-enum _ScanState { permission, scanning, processing, morphing, error }
+enum _ScanState { permission, scanning, morphing, error }
 
 class MrzScannerScreen extends StatefulWidget {
   const MrzScannerScreen({super.key});
@@ -26,14 +31,14 @@ class MrzScannerScreen extends StatefulWidget {
 }
 
 class _MrzScannerScreenState extends State<MrzScannerScreen>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   CameraController? _controller;
   bool _isCapturing = false;
+  bool _pickingMedia = false;
+  bool _torchOn = false;
+  bool _torchSupported = true;
 
-  /// Drives the automatic capture loop. The MRZ is a fixed target on a
-  /// flat page, so there is nothing for a shutter button to time better
-  /// than the phone can -- asking the user to press one just meant holding
-  /// the passport steady with one hand and tapping with the other.
+  /// Drives the automatic capture loop alongside the manual shutter.
   Timer? _autoScan;
   int _attempts = 0;
   _ScanState _state = _ScanState.scanning;
@@ -44,12 +49,21 @@ class _MrzScannerScreenState extends State<MrzScannerScreen>
   double _capturedAspect = 1.42;
   MrzResult? _verifiedResult;
 
+  late final AnimationController _bloomCtrl;
+  ui.Image? _bloomCardImage;
+  double _liveAura = 0.0;
+
+  static const double _passportAspect = 1.42;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _bloomCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 520),
+    );
     unawaited(ScanMorphShaders.warmUp());
-
     _requestPermissionAndInit();
   }
 
@@ -57,7 +71,10 @@ class _MrzScannerScreenState extends State<MrzScannerScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _stopAutoScan();
+    unawaited(_setTorch(false));
     _controller?.dispose();
+    _bloomCardImage?.dispose();
+    _bloomCtrl.dispose();
     _capturedImage?.dispose();
     _morphController.dispose();
     // MrzScannerService owns an app-lifetime recogniser; nothing to close.
@@ -70,17 +87,18 @@ class _MrzScannerScreenState extends State<MrzScannerScreen>
     if (controller == null || !controller.value.isInitialized) return;
     if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused) {
-      // Stop the loop too, or it keeps calling takePicture on a paused
-      // preview and burns the attempt budget while the app is in the
-      // background.
       _stopAutoScan();
+      unawaited(_setTorch(false));
       controller.pausePreview();
     } else if (state == AppLifecycleState.resumed) {
       controller.resumePreview();
-      if (_state == _ScanState.scanning) _startAutoScan();
+      if (_state == _ScanState.scanning && !_isCapturing && !_pickingMedia) {
+        _startAutoScan();
+      }
     }
   }
-  // ── Permission ─────────────────────────────────────────────────────────────
+
+  // ── Permission & Camera ────────────────────────────────────────────────────
 
   Future<void> _requestPermissionAndInit() async {
     final status = await Permission.camera.request();
@@ -127,19 +145,42 @@ class _MrzScannerScreenState extends State<MrzScannerScreen>
     }
   }
 
-  // ── Capture ────────────────────────────────────────────────────────────────
+  Future<void> _setTorch(bool on) async {
+    final CameraController? controller = _controller;
+    if (controller == null || !controller.value.isInitialized) return;
+    if (!_torchSupported && on) return;
+    try {
+      await controller.setFlashMode(on ? FlashMode.torch : FlashMode.off);
+      if (mounted && _torchOn != on) {
+        setState(() => _torchOn = on);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _torchOn = false;
+          if (on) _torchSupported = false;
+        });
+      }
+    }
+  }
 
-  /// Polls the camera until the MRZ parses.
-  ///
-  /// Deliberately a timer over takePicture rather than an image stream: the
-  /// existing pipeline reads from a file path, and converting CameraImage
-  /// planes to an ML Kit InputImage is a per-device format problem. This reuses
-  /// the path that already works.
+  Future<void> _toggleTorch() async {
+    HapticService.select();
+    await _setTorch(!_torchOn);
+  }
+
+  // ── Capture & Media Pick ───────────────────────────────────────────────────
+
   void _startAutoScan() {
     _autoScan?.cancel();
     _attempts = 0;
     _autoScan = Timer.periodic(const Duration(milliseconds: 1400), (_) {
-      if (!mounted || _state != _ScanState.scanning || _isCapturing) return;
+      if (!mounted ||
+          _state != _ScanState.scanning ||
+          _isCapturing ||
+          _pickingMedia) {
+        return;
+      }
       _capture(auto: true);
     });
   }
@@ -149,52 +190,94 @@ class _MrzScannerScreenState extends State<MrzScannerScreen>
     _autoScan = null;
   }
 
+  void _resetBloom() {
+    _bloomCtrl.stop();
+    _bloomCtrl.value = 0.0;
+    _bloomCardImage?.dispose();
+    _bloomCardImage = null;
+  }
+
+  Future<void> _deleteQuiet(String? path) async {
+    if (path == null) return;
+    try {
+      final File file = File(path);
+      if (await file.exists()) await file.delete();
+    } catch (_) {}
+  }
+
   Future<void> _capture({bool auto = false}) async {
     if (_isCapturing ||
+        _pickingMedia ||
         _controller == null ||
         !_controller!.value.isInitialized) {
       return;
     }
+    final Size screenSize = MediaQuery.sizeOf(context);
+    final bool reduceMotion = MediaQuery.disableAnimationsOf(context);
     _isCapturing = true;
-    // An automatic attempt stays silent and stays on the viewfinder: a
-    // failed read just means the page was not in frame yet.
     if (!auto) {
       HapticService.impact();
-      setState(() => _state = _ScanState.processing);
+      setState(() => _liveAura = 0.85);
     }
+
+    String? rawShotPath;
+    String? croppedPath;
+    ui.Image? croppedImage;
     try {
       final xFile = await _controller!.takePicture();
-      _capturedImagePath = xFile.path;
-      final result = await MrzScannerService.processImage(xFile.path);
-      if (!mounted) return;
+      rawShotPath = xFile.path;
+
+      // Isolate strictly the aligned passport photo page so Pass 2's bottom
+      // 22% crop hits the actual MRZ lines instead of background clutter.
+      final CroppedCardCapture? cropped = await cropCardFromCameraPhoto(
+        sourcePath: rawShotPath,
+        screenSize: screenSize,
+        aspectRatio: _passportAspect,
+        bleedFraction: 0.03,
+        writeTempFile: true,
+        tempPrefix: 'mrz_page',
+      );
+      if (!mounted) {
+        cropped?.image.dispose();
+        await _deleteQuiet(cropped?.tempPath);
+        await _deleteQuiet(rawShotPath);
+        return;
+      }
+
+      late final String readPath;
+      if (cropped != null && cropped.tempPath != null) {
+        croppedPath = cropped.tempPath;
+        croppedImage = cropped.image;
+        readPath = croppedPath!;
+        unawaited(_deleteQuiet(rawShotPath));
+        rawShotPath = null;
+      } else {
+        cropped?.image.dispose();
+        readPath = rawShotPath;
+        rawShotPath = null;
+      }
+
+      final result = await MrzScannerService.processImage(readPath);
+      if (!mounted) {
+        croppedImage?.dispose();
+        await _deleteQuiet(croppedPath);
+        return;
+      }
       if (result != null) {
         _stopAutoScan();
-        HapticService.success();
-        final MrzResult resolved = result.copyWith(
-          capturedImagePath: _capturedImagePath ?? '',
+        _capturedImagePath = readPath;
+        await _finishWithMatch(
+          result: result,
+          imagePath: readPath,
+          bloomImage: croppedImage,
+          reduceMotion: reduceMotion,
         );
-        if (MediaQuery.disableAnimationsOf(context)) {
-          Navigator.of(context).pop(resolved);
-          return;
-        }
-        try {
-          final bytes = await File(xFile.path).readAsBytes();
-          final ui.Image decoded = await decodeImageFromList(bytes);
-          if (!mounted) {
-            decoded.dispose();
-            return;
-          }
-          _capturedImage?.dispose();
-          _capturedImage = decoded;
-          _capturedAspect = (decoded.width / decoded.height).clamp(0.65, 1.85);
-          _verifiedResult = resolved;
-          setState(() => _state = _ScanState.morphing);
-        } catch (_) {
-          if (mounted) Navigator.of(context).pop(resolved);
-        }
+        croppedImage = null;
+        croppedPath = null;
       } else if (auto) {
+        croppedImage?.dispose();
+        await _deleteQuiet(croppedPath);
         _attempts++;
-        // Give up guiding silently after a while and say something.
         if (_attempts >= 8) {
           _stopAutoScan();
           setState(() {
@@ -202,49 +285,187 @@ class _MrzScannerScreenState extends State<MrzScannerScreen>
             _errorMessage =
                 'Could not read the passport.\nLay it flat in good light, '
                 'with the two lines of code at the bottom inside the frame.';
+            _liveAura = 0.0;
           });
         }
       } else {
+        croppedImage?.dispose();
+        await _deleteQuiet(croppedPath);
         setState(() {
           _state = _ScanState.error;
           _errorMessage =
               'Could not detect passport data.\nEnsure the passport is flat, well-lit, and fully visible.';
+          _liveAura = 0.0;
         });
       }
     } catch (_) {
+      croppedImage?.dispose();
+      await _deleteQuiet(rawShotPath);
+      await _deleteQuiet(croppedPath);
       if (mounted && !auto) {
         setState(() {
           _state = _ScanState.error;
           _errorMessage = 'Capture failed. Please try again.';
+          _liveAura = 0.0;
         });
       }
     } finally {
       _isCapturing = false;
+      if (mounted && _state == _ScanState.scanning && !auto) {
+        setState(() => _liveAura = 0.0);
+      }
+    }
+  }
+
+  Future<void> _pickFromGallery() async {
+    if (_isCapturing || _pickingMedia) return;
+    final bool reduceMotion = MediaQuery.disableAnimationsOf(context);
+    _pickingMedia = true;
+    setState(() {});
+
+    String? tempCopy;
+    try {
+      _stopAutoScan();
+      await _setTorch(false);
+      final XFile? picked = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+      );
+      if (!mounted) return;
+      if (picked == null) {
+        if (_state == _ScanState.scanning) _startAutoScan();
+        return;
+      }
+
+      _isCapturing = true;
+      HapticService.impact();
+      tempCopy = await copyPickedImageToTemp(picked.path, prefix: 'mrz_pick');
+      final result = await MrzScannerService.processImage(tempCopy);
+      if (!mounted) {
+        await _deleteQuiet(tempCopy);
+        return;
+      }
+      if (result != null) {
+        _capturedImagePath = tempCopy;
+        final Uint8List bytes = await File(tempCopy).readAsBytes();
+        final ui.Image decoded = await decodeImageFromList(bytes);
+        if (!mounted) {
+          decoded.dispose();
+          return;
+        }
+        await _finishWithMatch(
+          result: result,
+          imagePath: tempCopy,
+          bloomImage: decoded,
+          reduceMotion: reduceMotion,
+        );
+        tempCopy = null;
+      } else {
+        await _deleteQuiet(tempCopy);
+        setState(() {
+          _state = _ScanState.error;
+          _errorMessage =
+              'Could not find the passport code in that photo.\nMake sure both bottom lines are crisp and unobstructed.';
+          _liveAura = 0.0;
+        });
+      }
+    } catch (_) {
+      await _deleteQuiet(tempCopy);
+      if (mounted) {
+        setState(() {
+          _state = _ScanState.error;
+          _errorMessage = 'Could not read that photo. Try another one.';
+          _liveAura = 0.0;
+        });
+      }
+    } finally {
+      _isCapturing = false;
+      _pickingMedia = false;
+      if (mounted) setState(() {});
+    }
+  }
+
+  Future<void> _finishWithMatch({
+    required MrzResult result,
+    required String imagePath,
+    required ui.Image? bloomImage,
+    required bool reduceMotion,
+  }) async {
+    HapticService.success();
+    await _setTorch(false);
+    final MrzResult resolved = result.copyWith(
+      capturedImagePath: _capturedImagePath ?? imagePath,
+    );
+    if (reduceMotion) {
+      bloomImage?.dispose();
+      if (mounted) Navigator.of(context).pop(resolved);
+      return;
+    }
+
+    try {
+      // Split-second prismatic recognition bloom right inside the passport window.
+      if (bloomImage != null) {
+        _bloomCardImage?.dispose();
+        setState(() {
+          _bloomCardImage = bloomImage;
+          _liveAura = 1.0;
+        });
+        _bloomCtrl.value = 0.0;
+        await _bloomCtrl.animateTo(
+          0.48,
+          duration: const Duration(milliseconds: 340),
+          curve: Curves.easeOutCubic,
+        );
+        if (!mounted) return;
+      }
+
+      final bytes = await File(imagePath).readAsBytes();
+      final ui.Image decoded = await decodeImageFromList(bytes);
+      if (!mounted) {
+        decoded.dispose();
+        return;
+      }
+      _resetBloom();
+      _capturedImage?.dispose();
+      _capturedImage = decoded;
+      _capturedAspect = (decoded.width / decoded.height).clamp(0.65, 1.85);
+      _verifiedResult = resolved;
+      setState(() => _state = _ScanState.morphing);
+    } catch (_) {
+      _resetBloom();
+      if (mounted) Navigator.of(context).pop(resolved);
     }
   }
 
   void _retake() {
-    _startAutoScan();
+    _resetBloom();
     setState(() {
       _state = _ScanState.scanning;
       _capturedImagePath = null;
       _errorMessage = '';
+      _liveAura = 0.0;
     });
+    if (_controller == null || !_controller!.value.isInitialized) {
+      unawaited(_initCamera());
+    } else {
+      _startAutoScan();
+    }
   }
 
   // ── Build ──────────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: switch (_state) {
-        _ScanState.permission => _buildPermissionDenied(),
-        _ScanState.scanning => _buildScanning(),
-        _ScanState.processing => _buildProcessing(),
-        _ScanState.morphing => _buildMorphing(context),
-        _ScanState.error => _buildError(),
-      },
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: AppTheme.systemOverlayStyleFor(brightness: Brightness.dark),
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: switch (_state) {
+          _ScanState.permission => _buildPermissionDenied(),
+          _ScanState.scanning => _buildScanning(),
+          _ScanState.morphing => _buildMorphing(context),
+          _ScanState.error => _buildError(),
+        },
+      ),
     );
   }
 
@@ -265,7 +486,7 @@ class _MrzScannerScreenState extends State<MrzScannerScreen>
       sourceImage: image,
       documentAspectRatio: _capturedAspect,
       documentWidthFactor: _capturedAspect >= 1.1 ? 0.88 : 0.72,
-      documentCornerRadius: 14,
+      documentCornerRadius: 16,
       highlightBoxes: const <Rect>[Rect.fromLTRB(0.05, 0.74, 0.95, 0.92)],
       scanningStatusText: 'Securing passport details…',
       destinationBrightness: b,
@@ -318,144 +539,159 @@ class _MrzScannerScreenState extends State<MrzScannerScreen>
   // ── SCANNING STATE ─────────────────────────────────────────────────────────
 
   Widget _buildScanning() {
-    if (_controller == null || !_controller!.value.isInitialized) {
+    final CameraController? controller = _controller;
+    if (controller == null || !controller.value.isInitialized) {
       return const Center(
         child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
       );
     }
+    final Size screenSize = MediaQuery.sizeOf(context);
+    final double safeTop = MediaQuery.paddingOf(context).top;
+    final Rect pageRect = scannerGuideRect(
+      screenSize,
+      aspectRatio: _passportAspect,
+    );
+
     return Stack(
       fit: StackFit.expand,
       children: <Widget>[
-        CameraPreview(_controller!),
+        ScannerCameraView(controller: controller),
         const CustomPaint(
-          painter: ScannerAlignmentScrim(aspectRatio: 1.42),
+          painter: ScannerAlignmentScrim(aspectRatio: _passportAspect),
         ),
-        Align(
-          alignment: Alignment.topCenter,
-          child: ScannerTopBar(
-            title: 'Scan passport',
-            onBack: () => Navigator.of(context).pop(),
+        AnimatedBuilder(
+          animation: _bloomCtrl,
+          builder: (BuildContext context, Widget? _) {
+            return ScannerCardBloomOverlay(
+              cardRect: pageRect,
+              cornerRadius: 18.0,
+              liveAura: _liveAura,
+              bloomProgress: _bloomCtrl.value,
+              cardImage: _bloomCardImage,
+            );
+          },
+        ),
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          child: ScannerTopBar(onBack: () => Navigator.of(context).pop()),
+        ),
+        Positioned(
+          top: safeTop + 56,
+          left: 28,
+          right: 28,
+          bottom: screenSize.height - pageRect.top + 22,
+          child: const Align(
+            alignment: Alignment.bottomCenter,
+            child: ScannerInstructionHeader(
+              title: 'Scan passport',
+              subtitle: 'Position the photo page inside the frame.',
+            ),
           ),
         ),
-        Align(
-          alignment: Alignment.bottomCenter,
-          child: SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 38),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  const ScannerStatusPill(
-                    text: 'Align the photo page inside the window',
-                  ),
-                  const SizedBox(height: 18),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white70,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Text(
-                        'Looking for the MRZ strip…',
-                        style: AppFonts.ui(
-                          color: Colors.white.withValues(alpha: 0.72),
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
+        Positioned(
+          top: pageRect.bottom + 20,
+          left: 28,
+          right: 28,
+          child: ScannerStatusPill(
+            text: _isCapturing
+                ? 'Reading passport…'
+                : 'Looking for the MRZ strip',
+            locked: _liveAura > 0.5,
+          ),
+        ),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: ScannerActionDock(
+            onCapture: () => _capture(auto: false),
+            onPickMedia: _pickFromGallery,
+            onToggleFlash: _toggleTorch,
+            flashOn: _torchOn,
+            flashAvailable: _torchSupported,
+            busy: _isCapturing || _pickingMedia,
+            secondaryLabel: 'Enter manually',
+            onSecondaryTap: () => Navigator.of(context).pop(),
           ),
         ),
       ],
     );
   }
 
-  // ── PROCESSING STATE ───────────────────────────────────────────────────────
-
-  Widget _buildProcessing() {
-    return const Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-          SizedBox(height: 24),
-          Text(
-            'Reading passport…',
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: 18,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          SizedBox(height: 8),
-          Text(
-            'This may take a few seconds',
-            style: TextStyle(color: Colors.white54, fontSize: 14),
-          ),
-        ],
-      ),
-    );
-  }
-
   // ── ERROR STATE ────────────────────────────────────────────────────────────
 
   Widget _buildError() {
-    return Center(
+    return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.all(32),
+        padding: const EdgeInsets.fromLTRB(24, 8, 24, 28),
         child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
+          children: <Widget>[
+            Align(
+              alignment: Alignment.centerLeft,
+              child: ScannerGlassButton(
+                icon: CupertinoIcons.xmark,
+                onTap: () => Navigator.of(context).pop(),
+              ),
+            ),
+            const Spacer(),
             Container(
-              width: 80,
-              height: 80,
+              width: 72,
+              height: 72,
               decoration: BoxDecoration(
-                color: const Color(0xFFFF3B30).withValues(alpha: 0.15),
+                color: AppTheme.danger.withValues(alpha: 0.16),
                 shape: BoxShape.circle,
               ),
               child: const Icon(
                 Icons.close_rounded,
-                color: Color(0xFFFF3B30),
-                size: 44,
+                color: AppTheme.danger,
+                size: 38,
               ),
             ),
-            const SizedBox(height: 24),
-            const Text(
-              'Scan Failed',
-              style: TextStyle(
+            const SizedBox(height: 22),
+            Text(
+              'Could not read passport',
+              style: AppFonts.ui(
                 color: Colors.white,
-                fontSize: 24,
-                fontWeight: FontWeight.w800,
+                fontSize: 22,
+                fontWeight: FontWeight.w700,
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             Text(
               _errorMessage,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: Colors.white60,
+              style: AppFonts.ui(
+                color: Colors.white.withValues(alpha: 0.62),
                 fontSize: 15,
-                height: 1.5,
+                height: 1.45,
               ),
             ),
-            const SizedBox(height: 32),
-            ScannerOutlineButton(label: 'Try Again', onTap: _retake),
+            const SizedBox(height: 28),
+            ScannerOutlineButton(
+              label: 'Try again',
+              primary: true,
+              onTap: _retake,
+            ),
             const SizedBox(height: 12),
             ScannerOutlineButton(
-              label: 'Enter Manually',
-              onTap: () => Navigator.of(context).pop(),
+              label: 'Choose from Photos',
+              onTap: _pickFromGallery,
             ),
+            const SizedBox(height: 12),
+            CupertinoButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: Text(
+                'Enter manually',
+                style: AppFonts.ui(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w500,
+                  color: Colors.white.withValues(alpha: 0.84),
+                ),
+              ),
+            ),
+            const Spacer(),
           ],
         ),
       ),
@@ -465,40 +701,69 @@ class _MrzScannerScreenState extends State<MrzScannerScreen>
   // ── PERMISSION DENIED STATE ────────────────────────────────────────────────
 
   Widget _buildPermissionDenied() {
-    return Center(
+    return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.all(32),
+        padding: const EdgeInsets.fromLTRB(24, 8, 24, 28),
         child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(
-              Icons.camera_alt_outlined,
-              color: Colors.white54,
-              size: 64,
-            ),
-            const SizedBox(height: 24),
-            const Text(
-              'Camera Permission Required',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 22,
-                fontWeight: FontWeight.w800,
+          children: <Widget>[
+            Align(
+              alignment: Alignment.centerLeft,
+              child: ScannerGlassButton(
+                icon: CupertinoIcons.xmark,
+                onTap: () => Navigator.of(context).pop(),
               ),
             ),
-            const SizedBox(height: 12),
-            const Text(
-              'Please grant camera access to scan your passport.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.white60, fontSize: 15),
+            const Spacer(),
+            Icon(
+              CupertinoIcons.camera,
+              color: Colors.white.withValues(alpha: 0.56),
+              size: 56,
             ),
-            const SizedBox(height: 32),
-            ScannerOutlineButton(label: 'Open Settings', onTap: openAppSettings),
+            const SizedBox(height: 22),
+            Text(
+              'Camera access needed',
+              textAlign: TextAlign.center,
+              style: AppFonts.ui(
+                color: Colors.white,
+                fontSize: 24,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.5,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'Allow camera access to scan your passport, or pick a photo from your library.',
+              textAlign: TextAlign.center,
+              style: AppFonts.ui(
+                color: Colors.white.withValues(alpha: 0.64),
+                fontSize: 15,
+                height: 1.4,
+              ),
+            ),
+            const SizedBox(height: 28),
+            ScannerOutlineButton(
+              label: 'Open settings',
+              primary: true,
+              onTap: openAppSettings,
+            ),
             const SizedBox(height: 12),
             ScannerOutlineButton(
-              label: 'Enter Manually',
-              onTap: () => Navigator.of(context).pop(),
+              label: 'Choose from Photos',
+              onTap: _pickFromGallery,
             ),
+            const SizedBox(height: 12),
+            CupertinoButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: Text(
+                'Enter manually',
+                style: AppFonts.ui(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w500,
+                  color: Colors.white.withValues(alpha: 0.84),
+                ),
+              ),
+            ),
+            const Spacer(),
           ],
         ),
       ),

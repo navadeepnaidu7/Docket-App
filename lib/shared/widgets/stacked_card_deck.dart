@@ -250,6 +250,10 @@ class _StackedCardDeckState extends State<StackedCardDeck>
         );
         _dragUnit = cardWidth * 0.62;
 
+        // The window moves every frame, but a face needs a new configuration
+        // only when the parent or layout changes. Keep this cache local so a
+        // new list or builder always replaces it, even at the same indices.
+        final faces = <int, Widget>{};
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
           onHorizontalDragStart: _onDragStart,
@@ -258,14 +262,14 @@ class _StackedCardDeckState extends State<StackedCardDeck>
           child: AnimatedBuilder(
             animation: _motion,
             builder: (BuildContext context, Widget? _) =>
-                _buildDeck(context, cardWidth),
+                _buildDeck(cardWidth, faces),
           ),
         );
       },
     );
   }
 
-  Widget _buildDeck(BuildContext context, double cardWidth) {
+  Widget _buildDeck(double cardWidth, Map<int, Widget> faces) {
     final DeckGeometry geometry = widget.geometry;
     final double position = _motion.value;
 
@@ -274,6 +278,7 @@ class _StackedCardDeckState extends State<StackedCardDeck>
       widget.itemCount - 1,
       (position + geometry.depthFadeEnd).ceil(),
     );
+    faces.removeWhere((index, _) => index < first || index > last);
 
     final List<Widget> layers = <Widget>[];
     // Descending index: the deepest card is painted first and index 0 ends up
@@ -287,23 +292,17 @@ class _StackedCardDeckState extends State<StackedCardDeck>
       final bool isFront = index == _detent;
       final bool interactive = slot.opacity >= 0.5;
 
-      Widget card = Center(
-        child: SizedBox(
-          width: cardWidth,
-          child: widget.itemBuilder(context, index),
+      final card = faces.putIfAbsent(
+        index,
+        () => Center(
+          child: SizedBox(
+            width: cardWidth,
+            child: Builder(
+              builder: (context) => widget.itemBuilder(context, index),
+            ),
+          ),
         ),
       );
-
-      if (!isFront) {
-        card = IgnorePointer(child: card);
-        if (interactive) {
-          card = GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => _animateToIndex(index),
-            child: card,
-          );
-        }
-      }
 
       layers.add(
         Positioned.fill(
@@ -316,7 +315,20 @@ class _StackedCardDeckState extends State<StackedCardDeck>
                 offset: Offset(slot.dx, 0),
                 child: Transform.scale(
                   scale: slot.scale,
-                  child: RepaintBoundary(child: card),
+                  // Keep the same subtree when a peek becomes the front
+                  // card, so its artwork and gesture state survive the swipe.
+                  child: GestureDetector(
+                    behavior: isFront
+                        ? HitTestBehavior.deferToChild
+                        : HitTestBehavior.opaque,
+                    onTap: !isFront && interactive
+                        ? () => _animateToIndex(index)
+                        : null,
+                    child: IgnorePointer(
+                      ignoring: !isFront,
+                      child: RepaintBoundary(child: card),
+                    ),
+                  ),
                 ),
               ),
             ),

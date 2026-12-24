@@ -1,3 +1,5 @@
+import 'dart:collection';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:barcode_widget/barcode_widget.dart' as bw;
@@ -72,15 +74,33 @@ class PassCodeView extends StatelessWidget {
   ///
   /// It is what the ID cards and the share card already draw, and it is the
   /// only one of the two that renders a byte-mode payload from raw bytes.
+  static final LinkedHashMap<String, QrCode> _qrCache =
+      LinkedHashMap<String, QrCode>();
+
+  static QrCode _cachedByteQr(Uint8List bytes) {
+    final String key = base64Encode(bytes);
+    final QrCode? existing = _qrCache.remove(key);
+    if (existing != null) {
+      _qrCache[key] = existing;
+      return existing;
+    }
+    final QrCode built = QrCode.fromUint8List(
+      data: bytes,
+      errorCorrectLevel: QrErrorCorrectLevel.L,
+    );
+    _qrCache[key] = built;
+    if (_qrCache.length > 32) {
+      _qrCache.remove(_qrCache.keys.first);
+    }
+    return built;
+  }
+
   Widget _qr() {
     final Uint8List? bytes = code.bytes;
     if (bytes != null) {
       // A symbol whose content is not valid UTF-8. Re-encoding it through a
       // String would corrupt it, so the bytes go in untouched.
-      final QrCode qr = QrCode.fromUint8List(
-        data: bytes,
-        errorCorrectLevel: QrErrorCorrectLevel.L,
-      );
+      final QrCode qr = _cachedByteQr(bytes);
       return QrImageView.withQr(
         qr: qr,
         size: width,

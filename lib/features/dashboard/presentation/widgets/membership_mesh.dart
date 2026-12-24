@@ -189,10 +189,7 @@ List<Color> avatarMeshColors({
 /// Large overlapping radials with high alpha so the eye reads several colors
 /// at once — not a single flat wash.
 class AvatarMeshPainter extends CustomPainter {
-  AvatarMeshPainter({
-    required this.colors,
-    required this.phase,
-  });
+  AvatarMeshPainter({required this.colors, required this.phase});
 
   final List<Color> colors;
   final double phase;
@@ -209,14 +206,8 @@ class AvatarMeshPainter extends CustomPainter {
     // Soft warm base so voids between blooms stay luminous (reference cream).
     final Paint base = Paint()
       ..shader = LinearGradient(
-        begin: Alignment(
-          -0.9 + 0.15 * math.sin(angle),
-          -1.0,
-        ),
-        end: Alignment(
-          1.0,
-          0.9 + 0.12 * math.cos(angle * 0.8),
-        ),
+        begin: Alignment(-0.9 + 0.15 * math.sin(angle), -1.0),
+        end: Alignment(1.0, 0.9 + 0.12 * math.cos(angle * 0.8)),
         colors: <Color>[
           Color.lerp(colors[0], const Color(0xFFFFF6EC), 0.35)!,
           Color.lerp(
@@ -373,23 +364,27 @@ class MembershipWashPainter extends CustomPainter {
       final Alignment base = _anchors[i % _anchors.length];
       final double speed = 0.55 + i * 0.18;
       final double orbit = 0.12 + i * 0.02;
-      final double ax =
-          (base.x + orbit * math.sin(angle * speed + i)).clamp(-1.15, 1.15);
+      final double ax = (base.x + orbit * math.sin(angle * speed + i)).clamp(
+        -1.15,
+        1.15,
+      );
       final double ay =
-          (base.y + orbit * math.cos(angle * speed * 0.85 + i * 0.7))
-              .clamp(-1.15, 1.15);
+          (base.y + orbit * math.cos(angle * speed * 0.85 + i * 0.7)).clamp(
+            -1.15,
+            1.15,
+          );
 
       final Offset center = Offset(
         size.width * (ax * 0.5 + 0.5),
         size.height * (ay * 0.5 + 0.5),
       );
 
-      final double pulse =
-          0.92 + 0.08 * math.sin(angle * (0.9 + i * 0.15) + i);
+      final double pulse = 0.92 + 0.08 * math.sin(angle * (0.9 + i * 0.15) + i);
       final double richness = empty
           ? (isDark ? 0.22 : 0.16)
           : ((isDark ? 0.38 : 0.30) + layers.length * 0.03).clamp(0.20, 0.48);
-      final double radius = size.shortestSide *
+      final double radius =
+          size.shortestSide *
           lerpDouble(1.50, 0.95, i / layers.length.clamp(1, 5))! *
           pulse;
 

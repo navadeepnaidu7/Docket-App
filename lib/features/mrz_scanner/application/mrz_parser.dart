@@ -46,7 +46,9 @@ class MrzParser {
     final nameField = l1.substring(5, 44);
     final nameParts = nameField.split('<<');
     final surname = _decodeNamePart(nameParts.isNotEmpty ? nameParts[0] : '');
-    final givenNames = _decodeNamePart(nameParts.length > 1 ? nameParts[1] : '');
+    final givenNames = _decodeNamePart(
+      nameParts.length > 1 ? nameParts[1] : '',
+    );
 
     // ── Line 2 ──────────────────────────────────────────────────
     // [0-8]   passport number (9 chars)
@@ -74,8 +76,8 @@ class MrzParser {
     final passportOk = _checkDigit(l2.substring(0, 9)) == passportCheck;
     final dobOk = _checkDigit(dobRaw) == dobCheck;
     final expiryOk = _checkDigit(expiryRaw) == expiryCheck;
-    final compositeField = l2.substring(0, 10) + l2.substring(13, 20) +
-        l2.substring(21, 43);
+    final compositeField =
+        l2.substring(0, 10) + l2.substring(13, 20) + l2.substring(21, 43);
     final compositeOk = _checkDigit(compositeField) == compositeCheck;
     final checksumValid = passportOk && dobOk && expiryOk && compositeOk;
 
@@ -86,7 +88,11 @@ class MrzParser {
       surname: surname,
       givenNames: givenNames,
       nationality: nationality,
-      gender: sex == 'M' ? 'M' : sex == 'F' ? 'F' : '',
+      gender: sex == 'M'
+          ? 'M'
+          : sex == 'F'
+          ? 'F'
+          : '',
       checksumValid: checksumValid,
       rawLine1: l1,
       rawLine2: l2,
@@ -128,8 +134,7 @@ class MrzParser {
     return s.padRight(44, '<');
   }
 
-  static String _decodeNamePart(String raw) =>
-      raw.replaceAll('<', ' ').trim();
+  static String _decodeNamePart(String raw) => raw.replaceAll('<', ' ').trim();
 
   /// Converts YYMMDD → YYYY-MM-DD.
   /// Birth dates: YY > 30 → 19YY (person born before 2030 is most likely 1900s).

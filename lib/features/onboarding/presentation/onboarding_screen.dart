@@ -15,9 +15,11 @@ class OnboardingScreen extends ConsumerStatefulWidget {
 }
 
 class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
-  bool _signingIn = false;
+  bool _entering = false;
 
   Future<void> _completeOnboarding() async {
+    if (_entering) return;
+    _entering = true;
     final SharedPreferences prefs = await SharedPreferences.getInstance();
     await prefs.setBool('has_seen_onboarding', true);
     // First successful onboarding stamps the wallet "Joined" date.
@@ -48,21 +50,15 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     );
   }
 
-  Future<void> _signIn() async {
-    if (_signingIn) return;
-    _signingIn = true;
+  Future<bool> _signIn() async {
     try {
-      final bool signedIn = await ref
-          .read(authControllerProvider.notifier)
-          .signInWithGoogle();
-      if (signedIn) await _completeOnboarding();
+      return await ref.read(authControllerProvider.notifier).signInWithGoogle();
     } on GoogleAuthFailure catch (e) {
       if (mounted) await _showAuthError(e.message);
     } catch (_) {
       if (mounted) await _showAuthError('Could not sign in. Try again.');
-    } finally {
-      _signingIn = false;
     }
+    return false;
   }
 
   Future<void> _showAuthError(String message) {
@@ -85,9 +81,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return GraphiteOnboarding(
-      onSignIn: _signIn,
-      onSkipSignIn: _completeOnboarding,
-    );
+    return GraphiteOnboarding(onSignIn: _signIn, onEnter: _completeOnboarding);
   }
 }

@@ -69,7 +69,8 @@ class AttachmentOpenService {
       await purge();
       return switch (result.type) {
         ResultType.noAppToOpen => 'No app on this device can open this file.',
-        ResultType.permissionDenied => 'Permission to open the file was denied.',
+        ResultType.permissionDenied =>
+          'Permission to open the file was denied.',
         _ => 'Could not open the file.',
       };
     } catch (_) {

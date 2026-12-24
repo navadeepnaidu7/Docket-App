@@ -34,9 +34,15 @@ class _SpaceArchiveScreenState extends ConsumerState<SpaceArchiveScreen> {
     final SpaceArchiveData data = ref.watch(spaceArchiveAnalyticsProvider);
 
     final Color bg = isDark ? const Color(0xFF0D0E12) : const Color(0xFFF4F4F6);
-    final Color surface = isDark ? const Color(0xFF161820) : const Color(0xFFFFFFFF);
-    final Color ink = isDark ? const Color(0xFFF2F2F7) : const Color(0xFF1C1C1E);
-    final Color muted = isDark ? const Color(0xFFAEAEB2) : const Color(0xFF636366);
+    final Color surface = isDark
+        ? const Color(0xFF161820)
+        : const Color(0xFFFFFFFF);
+    final Color ink = isDark
+        ? const Color(0xFFF2F2F7)
+        : const Color(0xFF1C1C1E);
+    final Color muted = isDark
+        ? const Color(0xFFAEAEB2)
+        : const Color(0xFF636366);
     final Color border = ink.withValues(alpha: isDark ? 0.08 : 0.06);
 
     return Scaffold(
@@ -54,8 +60,22 @@ class _SpaceArchiveScreenState extends ConsumerState<SpaceArchiveScreen> {
                 switchInCurve: strongEaseOut,
                 switchOutCurve: strongEaseOut,
                 child: _selectedTab == 0
-                    ? _buildWrappedHighlightsTab(data, surface, ink, muted, border, isDark)
-                    : _buildCalendarTab(data, surface, ink, muted, border, isDark),
+                    ? _buildWrappedHighlightsTab(
+                        data,
+                        surface,
+                        ink,
+                        muted,
+                        border,
+                        isDark,
+                      )
+                    : _buildCalendarTab(
+                        data,
+                        surface,
+                        ink,
+                        muted,
+                        border,
+                        isDark,
+                      ),
               ),
             ),
           ],
@@ -117,7 +137,9 @@ class _SpaceArchiveScreenState extends ConsumerState<SpaceArchiveScreen> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             decoration: BoxDecoration(
-              color: const Color(0xFF5E5CE6).withValues(alpha: isDark ? 0.2 : 0.1),
+              color: const Color(
+                0xFF5E5CE6,
+              ).withValues(alpha: isDark ? 0.2 : 0.1),
               borderRadius: BorderRadius.circular(20),
               border: Border.all(
                 color: const Color(0xFF5E5CE6).withValues(alpha: 0.3),
@@ -126,8 +148,11 @@ class _SpaceArchiveScreenState extends ConsumerState<SpaceArchiveScreen> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                const Icon(Icons.auto_awesome_rounded,
-                    size: 14, color: Color(0xFF5E5CE6)),
+                const Icon(
+                  Icons.auto_awesome_rounded,
+                  size: 14,
+                  color: Color(0xFF5E5CE6),
+                ),
                 const SizedBox(width: 4),
                 Text(
                   '2026 Edition',
@@ -174,7 +199,9 @@ class _SpaceArchiveScreenState extends ConsumerState<SpaceArchiveScreen> {
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   decoration: BoxDecoration(
                     color: _selectedTab == 0
-                        ? (isDark ? const Color(0xFF2C2C2E) : const Color(0xFFE5E5EA))
+                        ? (isDark
+                              ? const Color(0xFF2C2C2E)
+                              : const Color(0xFFE5E5EA))
                         : Colors.transparent,
                     borderRadius: BorderRadius.circular(10),
                   ),
@@ -183,7 +210,9 @@ class _SpaceArchiveScreenState extends ConsumerState<SpaceArchiveScreen> {
                       'Wrapped Highlights',
                       style: AppFonts.ui(
                         fontSize: 13,
-                        fontWeight: _selectedTab == 0 ? FontWeight.w700 : FontWeight.w500,
+                        fontWeight: _selectedTab == 0
+                            ? FontWeight.w700
+                            : FontWeight.w500,
                         color: _selectedTab == 0 ? ink : muted,
                       ),
                     ),
@@ -202,7 +231,9 @@ class _SpaceArchiveScreenState extends ConsumerState<SpaceArchiveScreen> {
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   decoration: BoxDecoration(
                     color: _selectedTab == 1
-                        ? (isDark ? const Color(0xFF2C2C2E) : const Color(0xFFE5E5EA))
+                        ? (isDark
+                              ? const Color(0xFF2C2C2E)
+                              : const Color(0xFFE5E5EA))
                         : Colors.transparent,
                     borderRadius: BorderRadius.circular(10),
                   ),
@@ -211,7 +242,9 @@ class _SpaceArchiveScreenState extends ConsumerState<SpaceArchiveScreen> {
                       'Passes Calendar',
                       style: AppFonts.ui(
                         fontSize: 13,
-                        fontWeight: _selectedTab == 1 ? FontWeight.w700 : FontWeight.w500,
+                        fontWeight: _selectedTab == 1
+                            ? FontWeight.w700
+                            : FontWeight.w500,
                         color: _selectedTab == 1 ? ink : muted,
                       ),
                     ),
@@ -302,9 +335,24 @@ class _SpaceArchiveScreenState extends ConsumerState<SpaceArchiveScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceAround,
                 children: <Widget>[
-                  _buildStatItem('${data.grandTotal}', 'Total Passports & IDs', ink, muted),
-                  _buildStatItem('${data.totalPassesCount}', 'Active Passes', ink, muted),
-                  _buildStatItem(data.peakMonthName.split(' ').first, 'Peak Month', ink, muted),
+                  _buildStatItem(
+                    '${data.grandTotal}',
+                    'Total Passports & IDs',
+                    ink,
+                    muted,
+                  ),
+                  _buildStatItem(
+                    '${data.totalPassesCount}',
+                    'Active Passes',
+                    ink,
+                    muted,
+                  ),
+                  _buildStatItem(
+                    data.peakMonthName.split(' ').first,
+                    'Peak Month',
+                    ink,
+                    muted,
+                  ),
                 ],
               ),
             ],
@@ -315,105 +363,112 @@ class _SpaceArchiveScreenState extends ConsumerState<SpaceArchiveScreen> {
 
         // Top Category Feature Card
         Container(
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            color: surface,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: border),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Row(
-                children: <Widget>[
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: data.topCategoryColor.withValues(alpha: 0.15),
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(
-                      data.topCategoryIcon,
-                      color: data.topCategoryColor,
-                      size: 22,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(
-                        'TOP CATEGORY',
-                        style: AppFonts.ui(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 1.0,
-                          color: muted,
-                        ),
-                      ),
-                      Text(
-                        data.topCategoryName,
-                        style: AppFonts.ui(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                          color: ink,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: surface,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: border),
               ),
-              const SizedBox(height: 16),
-              ...data.categoryCounts.entries.map((MapEntry<String, int> entry) {
-                final double fraction = data.grandTotal > 0
-                    ? (entry.value / data.grandTotal).clamp(0.05, 1.0)
-                    : 0.0;
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Row(
                     children: <Widget>[
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: data.topCategoryColor.withValues(alpha: 0.15),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          data.topCategoryIcon,
+                          color: data.topCategoryColor,
+                          size: 22,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
                           Text(
-                            entry.key,
+                            'TOP CATEGORY',
                             style: AppFonts.ui(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: ink,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 1.0,
+                              color: muted,
                             ),
                           ),
                           Text(
-                            '${entry.value} items',
-                            style: GoogleFonts.robotoMono(
-                              fontSize: 12,
-                              color: muted,
+                            data.topCategoryName,
+                            style: AppFonts.ui(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                              color: ink,
                             ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 6),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(4),
-                        child: LinearProgressIndicator(
-                          value: fraction,
-                          minHeight: 6,
-                          backgroundColor: border,
-                          valueColor: AlwaysStoppedAnimation<Color>(
-                            entry.key == data.topCategoryName
-                                ? data.topCategoryColor
-                                : (isDark ? Colors.white54 : Colors.black45),
-                          ),
-                        ),
-                      ),
                     ],
                   ),
-                );
-              }),
-            ],
-          ),
-        ).animate().fadeIn(duration: 500.ms, delay: 100.ms).slideY(begin: 0.05, end: 0),
+                  const SizedBox(height: 16),
+                  ...data.categoryCounts.entries.map((
+                    MapEntry<String, int> entry,
+                  ) {
+                    final double fraction = data.grandTotal > 0
+                        ? (entry.value / data.grandTotal).clamp(0.05, 1.0)
+                        : 0.0;
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: <Widget>[
+                              Text(
+                                entry.key,
+                                style: AppFonts.ui(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: ink,
+                                ),
+                              ),
+                              Text(
+                                '${entry.value} items',
+                                style: GoogleFonts.robotoMono(
+                                  fontSize: 12,
+                                  color: muted,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(4),
+                            child: LinearProgressIndicator(
+                              value: fraction,
+                              minHeight: 6,
+                              backgroundColor: border,
+                              valueColor: AlwaysStoppedAnimation<Color>(
+                                entry.key == data.topCategoryName
+                                    ? data.topCategoryColor
+                                    : (isDark
+                                          ? Colors.white54
+                                          : Colors.black45),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            )
+            .animate()
+            .fadeIn(duration: 500.ms, delay: 100.ms)
+            .slideY(begin: 0.05, end: 0),
       ],
     );
   }
@@ -451,13 +506,23 @@ class _SpaceArchiveScreenState extends ConsumerState<SpaceArchiveScreen> {
     Color border,
     bool isDark,
   ) {
-    final int daysInMonth =
-        DateTime(_calendarMonth.year, _calendarMonth.month + 1, 0).day;
-    final int firstWeekday =
-        DateTime(_calendarMonth.year, _calendarMonth.month, 1).weekday; // 1: Mon, 7: Sun
+    final int daysInMonth = DateTime(
+      _calendarMonth.year,
+      _calendarMonth.month + 1,
+      0,
+    ).day;
+    final int firstWeekday = DateTime(
+      _calendarMonth.year,
+      _calendarMonth.month,
+      1,
+    ).weekday; // 1: Mon, 7: Sun
 
     final DateTime normSelected = _selectedDate != null
-        ? DateTime(_selectedDate!.year, _selectedDate!.month, _selectedDate!.day)
+        ? DateTime(
+            _selectedDate!.year,
+            _selectedDate!.month,
+            _selectedDate!.day,
+          )
         : DateTime(2026, 7, 27);
 
     final List<Object> passesOnSelectedDate =
@@ -496,7 +561,9 @@ class _SpaceArchiveScreenState extends ConsumerState<SpaceArchiveScreen> {
                           HapticService.select();
                           setState(() {
                             _calendarMonth = DateTime(
-                                _calendarMonth.year, _calendarMonth.month - 1);
+                              _calendarMonth.year,
+                              _calendarMonth.month - 1,
+                            );
                           });
                         },
                       ),
@@ -506,7 +573,9 @@ class _SpaceArchiveScreenState extends ConsumerState<SpaceArchiveScreen> {
                           HapticService.select();
                           setState(() {
                             _calendarMonth = DateTime(
-                                _calendarMonth.year, _calendarMonth.month + 1);
+                              _calendarMonth.year,
+                              _calendarMonth.month + 1,
+                            );
                           });
                         },
                       ),
@@ -519,18 +588,20 @@ class _SpaceArchiveScreenState extends ConsumerState<SpaceArchiveScreen> {
               // Weekday headers
               Row(
                 children: <String>['M', 'T', 'W', 'T', 'F', 'S', 'S']
-                    .map((String day) => Expanded(
-                          child: Center(
-                            child: Text(
-                              day,
-                              style: AppFonts.ui(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: muted,
-                              ),
+                    .map(
+                      (String day) => Expanded(
+                        child: Center(
+                          child: Text(
+                            day,
+                            style: AppFonts.ui(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: muted,
                             ),
                           ),
-                        ))
+                        ),
+                      ),
+                    )
                     .toList(),
               ),
               const SizedBox(height: 8),
@@ -551,14 +622,19 @@ class _SpaceArchiveScreenState extends ConsumerState<SpaceArchiveScreen> {
                     return const SizedBox.shrink();
                   }
 
-                  final DateTime date =
-                      DateTime(_calendarMonth.year, _calendarMonth.month, dayNum);
-                  final bool isSelected = date.year == normSelected.year &&
+                  final DateTime date = DateTime(
+                    _calendarMonth.year,
+                    _calendarMonth.month,
+                    dayNum,
+                  );
+                  final bool isSelected =
+                      date.year == normSelected.year &&
                       date.month == normSelected.month &&
                       date.day == normSelected.day;
 
                   final List<Object>? dayPasses = data.dateToPassesMap[date];
-                  final bool hasPasses = dayPasses != null && dayPasses.isNotEmpty;
+                  final bool hasPasses =
+                      dayPasses != null && dayPasses.isNotEmpty;
 
                   return GestureDetector(
                     onTap: () {
@@ -570,10 +646,10 @@ class _SpaceArchiveScreenState extends ConsumerState<SpaceArchiveScreen> {
                         color: isSelected
                             ? const Color(0xFF5E5CE6)
                             : (hasPasses
-                                ? (isDark
-                                    ? const Color(0xFF2C2C2E)
-                                    : const Color(0xFFE5E5EA))
-                                : Colors.transparent),
+                                  ? (isDark
+                                        ? const Color(0xFF2C2C2E)
+                                        : const Color(0xFFE5E5EA))
+                                  : Colors.transparent),
                         borderRadius: BorderRadius.circular(10),
                         border: isSelected
                             ? Border.all(color: Colors.white, width: 1.5)
@@ -586,11 +662,14 @@ class _SpaceArchiveScreenState extends ConsumerState<SpaceArchiveScreen> {
                             '$dayNum',
                             style: AppFonts.ui(
                               fontSize: 13,
-                              fontWeight:
-                                  isSelected ? FontWeight.w800 : FontWeight.w500,
+                              fontWeight: isSelected
+                                  ? FontWeight.w800
+                                  : FontWeight.w500,
                               color: isSelected
                                   ? Colors.white
-                                  : (hasPasses ? ink : muted.withValues(alpha: 0.6)),
+                                  : (hasPasses
+                                        ? ink
+                                        : muted.withValues(alpha: 0.6)),
                             ),
                           ),
                           if (hasPasses && !isSelected)
@@ -639,10 +718,7 @@ class _SpaceArchiveScreenState extends ConsumerState<SpaceArchiveScreen> {
             child: Center(
               child: Text(
                 'No recorded passes or documents for this date.',
-                style: AppFonts.ui(
-                  fontSize: 13,
-                  color: muted,
-                ),
+                style: AppFonts.ui(fontSize: 13, color: muted),
               ),
             ),
           )
@@ -650,7 +726,14 @@ class _SpaceArchiveScreenState extends ConsumerState<SpaceArchiveScreen> {
           ...passesOnSelectedDate.map((Object item) {
             return Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: _buildPassDetailTile(item, surface, ink, muted, border, isDark),
+              child: _buildPassDetailTile(
+                item,
+                surface,
+                ink,
+                muted,
+                border,
+                isDark,
+              ),
             );
           }),
       ],
@@ -730,17 +813,15 @@ class _SpaceArchiveScreenState extends ConsumerState<SpaceArchiveScreen> {
                     color: ink,
                   ),
                 ),
-                Text(
-                  subtitle,
-                  style: AppFonts.ui(
-                    fontSize: 12,
-                    color: muted,
-                  ),
-                ),
+                Text(subtitle, style: AppFonts.ui(fontSize: 12, color: muted)),
               ],
             ),
           ),
-          const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: Colors.grey),
+          const Icon(
+            Icons.arrow_forward_ios_rounded,
+            size: 14,
+            color: Colors.grey,
+          ),
         ],
       ),
     );
@@ -748,8 +829,18 @@ class _SpaceArchiveScreenState extends ConsumerState<SpaceArchiveScreen> {
 
   String _formatDateLabel(DateTime dt) {
     final List<String> months = <String>[
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
     ];
     return '${dt.day} ${months[dt.month - 1]} ${dt.year}';
   }

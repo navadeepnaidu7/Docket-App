@@ -494,14 +494,14 @@ class ArchivePassDeckState extends State<ArchivePassDeck>
                           ),
                         ),
                       ),
-                      AnimatedBuilder(
-                        animation: _position,
-                        builder: (BuildContext context, Widget? child) =>
-                            _DateReadout(
-                              key: ArchivePassDeck.dateKey,
-                              items: widget.items,
-                              position: _position.value,
-                            ),
+                      ValueListenableBuilder<int>(
+                        valueListenable: _focused,
+                        builder: (context, focused, _) => _DateReadout(
+                          key: ArchivePassDeck.dateKey,
+                          items: widget.items,
+                          index: focused,
+                          position: _position,
+                        ),
                       ),
                     ],
                   ),
@@ -540,20 +540,19 @@ class _CardViewport extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (items.isEmpty) return const SizedBox.shrink();
-    // These faces are captured once by the AnimatedBuilder. During a drag the
-    // expensive poster/ticket subtree is reused byte-for-byte; only the cheap
-    // transform, opacity and dimming layers below are updated.
-    final List<Widget> faces = <Widget>[
-      for (final WalletPassItem item in items)
-        RepaintBoundary(
-          child: SizedBox(
-            key: ArchivePassDeck.cardKey(item.id),
-            width: cardWidth,
-            height: cardHeight,
-            child: _ArchiveCardFace(item: item),
-          ),
+    // Reuse faces while scrubbing without allocating one per archived pass.
+    final faces = <int, Widget>{};
+    Widget face(int index) => faces.putIfAbsent(index, () {
+      final item = items[index];
+      return RepaintBoundary(
+        child: SizedBox(
+          key: ArchivePassDeck.cardKey(item.id),
+          width: cardWidth,
+          height: cardHeight,
+          child: _ArchiveCardFace(item: item),
         ),
-    ];
+      );
+    });
 
     return Semantics(
       container: true,
@@ -565,16 +564,17 @@ class _CardViewport extends StatelessWidget {
           builder: (BuildContext context, Widget? child) {
             final double value = position.value;
             final int focused = value.round().clamp(0, items.length - 1);
+            final first = math.max(0, (value - 3.4).ceil());
+            final last = math.min(items.length - 1, (value + 3.4).floor());
+            faces.removeWhere((i, _) => i < first || i > last);
             final List<int> visible =
-                <int>[
-                  for (int i = 0; i < items.length; i++)
-                    if ((i - value).abs() <= 3.4) i,
-                ]..sort((int a, int b) {
-                  final int byDistance = (b - value).abs().compareTo(
-                    (a - value).abs(),
-                  );
-                  return byDistance != 0 ? byDistance : a.compareTo(b);
-                });
+                <int>[for (int i = first; i <= last; i++) i]
+                  ..sort((int a, int b) {
+                    final int byDistance = (b - value).abs().compareTo(
+                      (a - value).abs(),
+                    );
+                    return byDistance != 0 ? byDistance : a.compareTo(b);
+                  });
 
             return Stack(
               alignment: Alignment.center,
@@ -589,7 +589,7 @@ class _CardViewport extends StatelessWidget {
                     interactive: index == focused,
                     onTap: () => onTap(index),
                     onLongPress: () => onLongPress(index),
-                    child: faces[index],
+                    child: face(index),
                   ),
               ],
             );
@@ -920,15 +920,20 @@ class ArchiveDialPainter extends CustomPainter {
 }
 
 class _DateReadout extends StatelessWidget {
-  const _DateReadout({super.key, required this.items, required this.position});
+  const _DateReadout({
+    super.key,
+    required this.items,
+    required this.index,
+    required this.position,
+  });
 
   final List<WalletPassItem> items;
-  final double position;
+  final int index;
+  final Animation<double> position;
 
   @override
   Widget build(BuildContext context) {
     if (items.isEmpty) return const SizedBox.shrink();
-    final int index = position.round().clamp(0, items.length - 1);
     final _MonthYear date = _MonthYear.of(items[index]);
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final double textScale = math.max(
@@ -946,52 +951,63 @@ class _DateReadout extends StatelessWidget {
             final double width = constraints.maxWidth;
             final double badgeWidth = math.min(width - 32, 108 * textScale);
             final double badgeHeight = 32 * textScale;
-            final double x = ArchiveDialPainter.markerX(
-              position,
-              width,
-              items.length,
-            );
-            final double left = (x - badgeWidth / 2).clamp(
-              16.0,
-              math.max(16, width - 16 - badgeWidth),
-            );
             final double y = ArchiveDialPainter.trackY(constraints.maxHeight);
             return Stack(
               children: <Widget>[
                 Positioned(
-                  left: left,
+                  left: 0,
                   width: badgeWidth,
                   height: badgeHeight,
                   bottom: constraints.maxHeight - y + 20,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: AppTheme.elevated(scheme.brightness),
-                      borderRadius: BorderRadius.circular(AppTheme.radiusPill),
-                      border: Border.all(color: AppTokens.separator(scheme)),
-                    ),
-                    child: Center(
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          Text(
-                            date.month,
-                            style: AppFonts.ui(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: scheme.onSurface,
+                  child: AnimatedBuilder(
+                    animation: position,
+                    builder: (context, child) {
+                      final x = ArchiveDialPainter.markerX(
+                        position.value,
+                        width,
+                        items.length,
+                      );
+                      final double left = (x - badgeWidth / 2).clamp(
+                        16.0,
+                        math.max(16, width - 16 - badgeWidth),
+                      );
+                      return Transform.translate(
+                        offset: Offset(left, 0),
+                        child: child,
+                      );
+                    },
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: AppTheme.elevated(scheme.brightness),
+                        borderRadius: BorderRadius.circular(
+                          AppTheme.radiusPill,
+                        ),
+                        border: Border.all(color: AppTokens.separator(scheme)),
+                      ),
+                      child: Center(
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            Text(
+                              date.month,
+                              style: AppFonts.ui(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: scheme.onSurface,
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 5),
-                          Text(
-                            date.year,
-                            style: AppFonts.ui(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w500,
-                              fontFeatures: AppFonts.tabular,
-                              color: AppTokens.secondaryLabel(scheme),
+                            const SizedBox(width: 5),
+                            Text(
+                              date.year,
+                              style: AppFonts.ui(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                                fontFeatures: AppFonts.tabular,
+                                color: AppTokens.secondaryLabel(scheme),
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),

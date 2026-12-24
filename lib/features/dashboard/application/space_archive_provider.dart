@@ -42,7 +42,9 @@ class SpaceArchiveData {
 }
 
 final spaceArchiveAnalyticsProvider = Provider<SpaceArchiveData>((Ref ref) {
-  final AsyncValue<List<WalletPassItem>> asyncPasses = ref.watch(passListProvider);
+  final AsyncValue<List<WalletPassItem>> asyncPasses = ref.watch(
+    passListProvider,
+  );
   final List<WalletPassItem> passes = asyncPasses.value ?? <WalletPassItem>[];
   final List<IdDocument> ids = ref.watch(idListProvider);
   final List<PassportProfile> passports = ref.watch(passportListProvider);
@@ -133,14 +135,11 @@ final spaceArchiveAnalyticsProvider = Provider<SpaceArchiveData>((Ref ref) {
     milestoneSubtitle = 'Top 1% wallet activity with rich history archive';
   } else if (grandTotal > 4) {
     milestoneTitle = 'Frequent Traveler';
-    milestoneSubtitle = 'Consistently storing active travel & access credentials';
+    milestoneSubtitle =
+        'Consistently storing active travel & access credentials';
   }
 
-  final List<Object> recentItems = <Object>[
-    ...passes,
-    ...ids,
-    ...passports,
-  ];
+  final List<Object> recentItems = <Object>[...passes, ...ids, ...passports];
 
   return SpaceArchiveData(
     totalPassesCount: passes.length,

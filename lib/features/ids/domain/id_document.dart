@@ -27,26 +27,26 @@ class IdDocument {
   }) : id = id ?? _generateId();
 
   IdDocument.empty(IdDocumentType docType)
-      : id = _generateId(),
-        type = docType,
-        holderName = '',
-        documentNumber = '',
-        dateOfBirth = '',
-        fatherName = '',
-        address = '',
-        gender = '',
-        imagePath = '',
-        qrImageBase64 = '',
-        attachments = const <IdAttachment>[];
+    : id = _generateId(),
+      type = docType,
+      holderName = '',
+      documentNumber = '',
+      dateOfBirth = '',
+      fatherName = '',
+      address = '',
+      gender = '',
+      imagePath = '',
+      qrImageBase64 = '',
+      attachments = const <IdAttachment>[];
 
   final String id;
   final IdDocumentType type;
   final String holderName;
   final String documentNumber;
   final String dateOfBirth;
-  final String fatherName;   // PAN-specific
-  final String address;      // Aadhaar-specific
-  final String gender;       // Aadhaar-specific
+  final String fatherName; // PAN-specific
+  final String address; // Aadhaar-specific
+  final String gender; // Aadhaar-specific
   final String imagePath;
   final String qrImageBase64;
   final List<IdAttachment> attachments;
@@ -80,18 +80,18 @@ class IdDocument {
   }
 
   Map<String, dynamic> toMap() => {
-        'id': id,
-        'type': type.name,
-        'holderName': holderName,
-        'documentNumber': documentNumber,
-        'dateOfBirth': dateOfBirth,
-        'fatherName': fatherName,
-        'address': address,
-        'gender': gender,
-        'imagePath': imagePath,
-        'qrImageBase64': qrImageBase64,
-        'attachments': attachments.map((a) => a.toMap()).toList(),
-      };
+    'id': id,
+    'type': type.name,
+    'holderName': holderName,
+    'documentNumber': documentNumber,
+    'dateOfBirth': dateOfBirth,
+    'fatherName': fatherName,
+    'address': address,
+    'gender': gender,
+    'imagePath': imagePath,
+    'qrImageBase64': qrImageBase64,
+    'attachments': attachments.map((a) => a.toMap()).toList(),
+  };
 
   factory IdDocument.fromMap(Map<String, dynamic> map) {
     List<IdAttachment> decodedAttachments = const <IdAttachment>[];

@@ -74,6 +74,19 @@ void main() {
     for (int i = 0; i < 20; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    expect(find.text('Not Now'), findsOneWidget);
+    expect(find.text('Create an account'), findsOneWidget);
+    await tester.tap(find.text('Continue without an account'));
+    await pumpUntilFound(
+      tester,
+      find.text('Enter Docket').hitTestable(),
+      maxAttempts: 55,
+    );
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool('has_seen_onboarding'), isNull);
+    expect(prefs.getString('wallet_joined_at'), isNull);
+    await tester.tap(find.text('Enter Docket'));
+    await tester.pump();
+    expect(prefs.getBool('has_seen_onboarding'), isTrue);
+    expect(prefs.getString('wallet_joined_at'), isNotNull);
   });
 }

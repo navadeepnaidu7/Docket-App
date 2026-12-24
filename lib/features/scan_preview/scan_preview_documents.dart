@@ -9,12 +9,7 @@ import '../ids/presentation/cards/id_card_registry.dart';
 import '../tickets/data/mock_pass_fixtures.dart';
 import '../tickets/presentation/train/train_ticket_face.dart';
 
-enum ScanPreviewScenario {
-  trainPass,
-  panId,
-  aadhaarId,
-  realPhoto,
-}
+enum ScanPreviewScenario { trainPass, panId, aadhaarId, realPhoto }
 
 enum RealPhotoFrameMode {
   card('Card frame (1.586:1)'),
@@ -141,8 +136,8 @@ class ScanScenarioSpec {
         viewfinderBadge: photo == null
             ? 'Tap Photo to load an image'
             : frameMode == RealPhotoFrameMode.card
-                ? 'Drag & pinch to align inside frame'
-                : 'Aligned to photo (${photo.width}x${photo.height})',
+            ? 'Drag & pinch to align inside frame'
+            : 'Aligned to photo (${photo.width}x${photo.height})',
         scanningStatusText: 'Reading aligned image...',
         documentAspectRatio: frameMode == RealPhotoFrameMode.card
             ? 1.586
@@ -306,9 +301,10 @@ class _MockTrainTicketSheet extends StatelessWidget {
                 child: Center(
                   child: Text(
                     'IRCTC E-TICKET',
-                    style: mono(14.5, weight: FontWeight.w700).copyWith(
-                      letterSpacing: 1.5 * s,
-                    ),
+                    style: mono(
+                      14.5,
+                      weight: FontWeight.w700,
+                    ).copyWith(letterSpacing: 1.5 * s),
                   ),
                 ),
               ),
@@ -386,10 +382,7 @@ class _MockTrainTicketSheet extends StatelessWidget {
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
-                        Text(
-                          'HYB',
-                          style: mono(15.5, weight: FontWeight.w700),
-                        ),
+                        Text('HYB', style: mono(15.5, weight: FontWeight.w700)),
                         Text('07:10 AM', style: mono(7.5)),
                       ],
                     ),
@@ -400,10 +393,7 @@ class _MockTrainTicketSheet extends StatelessWidget {
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: <Widget>[
-                        Text(
-                          'BLR',
-                          style: mono(15.5, weight: FontWeight.w700),
-                        ),
+                        Text('BLR', style: mono(15.5, weight: FontWeight.w700)),
                         Text('02:40 PM', style: mono(7.5)),
                       ],
                     ),
@@ -428,12 +418,17 @@ class _MockTrainTicketSheet extends StatelessWidget {
                   children: <Widget>[
                     Text(
                       'PASSENGER DETAILS',
-                      style: mono(6.8, weight: FontWeight.w700).copyWith(
-                        color: const Color(0xFF55555C),
-                      ),
+                      style: mono(
+                        6.8,
+                        weight: FontWeight.w700,
+                      ).copyWith(color: const Color(0xFF55555C)),
                     ),
                     SizedBox(height: h * 0.025),
-                    _ticketLine('1. Navadeep Naidu', 'B2 / 32', mono(8.4, weight: FontWeight.w600)),
+                    _ticketLine(
+                      '1. Navadeep Naidu',
+                      'B2 / 32',
+                      mono(8.4, weight: FontWeight.w600),
+                    ),
                     SizedBox(height: h * 0.018),
                     _ticketLine('2. Ananya Rao', 'B2 / 33', mono(8.4)),
                     SizedBox(height: h * 0.018),
@@ -652,7 +647,10 @@ class _MockPanCardDocument extends StatelessWidget {
               Positioned(
                 left: w * 0.08,
                 top: h * 0.73,
-                child: Text('RAMESH NAIDU', style: valueStyle.copyWith(fontSize: 11.2 * s)),
+                child: Text(
+                  'RAMESH NAIDU',
+                  style: valueStyle.copyWith(fontSize: 11.2 * s),
+                ),
               ),
 
               // DOB (Box 3: 0.07..0.38, 0.85..0.93)
@@ -866,8 +864,44 @@ class _BarcodePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final Paint paint = Paint()..color = const Color(0xFF17171A);
     const List<int> pattern = <int>[
-      2, 1, 3, 1, 1, 2, 1, 4, 1, 2, 2, 1, 3, 2, 1, 1, 2, 3, 1, 2, 1, 4, 2, 1,
-      2, 1, 3, 1, 2, 2, 1, 3, 1, 1, 2, 1, 3, 2,
+      2,
+      1,
+      3,
+      1,
+      1,
+      2,
+      1,
+      4,
+      1,
+      2,
+      2,
+      1,
+      3,
+      2,
+      1,
+      1,
+      2,
+      3,
+      1,
+      2,
+      1,
+      4,
+      2,
+      1,
+      2,
+      1,
+      3,
+      1,
+      2,
+      2,
+      1,
+      3,
+      1,
+      1,
+      2,
+      1,
+      3,
+      2,
     ];
     final int totalUnits = pattern.fold<int>(0, (int a, int b) => a + b);
     final double unit = size.width / totalUnits;
@@ -1051,7 +1085,8 @@ class _RealPhotoDestination extends StatelessWidget {
             ),
           )
         : Transform(
-            transform: frameMode == RealPhotoFrameMode.card &&
+            transform:
+                frameMode == RealPhotoFrameMode.card &&
                     alignmentController != null
                 ? alignmentController!.value
                 : Matrix4.identity(),
@@ -1460,7 +1495,9 @@ class _CircleActionButton extends StatelessWidget {
         width: 38,
         height: 38,
         decoration: BoxDecoration(
-          color: ink.withValues(alpha: brightness == Brightness.dark ? 0.12 : 0.08),
+          color: ink.withValues(
+            alpha: brightness == Brightness.dark ? 0.12 : 0.08,
+          ),
           shape: BoxShape.circle,
         ),
         child: Icon(icon, size: 19, color: ink),
@@ -1490,7 +1527,9 @@ class _PillActionButton extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 14),
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: ink.withValues(alpha: brightness == Brightness.dark ? 0.12 : 0.08),
+          color: ink.withValues(
+            alpha: brightness == Brightness.dark ? 0.12 : 0.08,
+          ),
           borderRadius: BorderRadius.circular(AppTheme.radiusPill),
         ),
         child: Text(

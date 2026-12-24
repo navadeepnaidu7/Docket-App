@@ -76,6 +76,34 @@ void main() {
       isEmpty,
     );
   });
+  test('normalization preserves order, independent terms and scope', () {
+    for (final q in ['', '  \t\n', '---']) {
+      expect(searchWallet(entries, q, WalletSearchScope.all), entries);
+    }
+    expect(searchWallet(entries, 'RA-O', WalletSearchScope.all), [
+      entries[0],
+      entries[1],
+    ]);
+    expect(
+      searchWallet(entries, '  24-68\n B-M-S\t', WalletSearchScope.archive),
+      [entries[2]],
+    );
+    expect(
+      searchWallet(entries, ' bms-2468 ', WalletSearchScope.documents),
+      isEmpty,
+    );
+    final updated = WalletSearchEntry.pass(
+      MoviePassItem.fromJson({
+        'id': 'movie-1',
+        'movieTitle': 'Another film',
+        'status': 'active',
+      }),
+    );
+    expect(searchWallet([updated], 'bms2468', WalletSearchScope.all), isEmpty);
+    expect(searchWallet([updated], 'film', WalletSearchScope.passes), [
+      updated,
+    ]);
+  });
   testWidgets('search, clear, scope and open are actionable', (tester) async {
     WalletSearchEntry? opened;
     await tester.pumpWidget(

@@ -112,7 +112,11 @@ class _TrashViewState extends ConsumerState<TrashView> {
     }
   }
 
-  Future<void> _restore(BuildContext context, WidgetRef ref, Object item) async {
+  Future<void> _restore(
+    BuildContext context,
+    WidgetRef ref,
+    Object item,
+  ) async {
     if (_emptying) return;
     HapticService.select();
     try {

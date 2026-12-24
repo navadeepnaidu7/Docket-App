@@ -90,8 +90,10 @@ void main() {
 
     test('boarding through the grace window, then underway', () {
       expect(
-        resolveTrainJourneyStatus(_pass(), DateTime(2026, 8, 16, 7, 15))
-            .emphasis,
+        resolveTrainJourneyStatus(
+          _pass(),
+          DateTime(2026, 8, 16, 7, 15),
+        ).emphasis,
         'Boarding now',
       );
       expect(
@@ -227,8 +229,10 @@ void main() {
         _pass(runState: TrainRunState.arrived),
         _pass(status: TicketStatus.expired),
       ]) {
-        final TrainJourneyStatus s =
-            resolveTrainJourneyStatus(p, DateTime(2026, 8, 20));
+        final TrainJourneyStatus s = resolveTrainJourneyStatus(
+          p,
+          DateTime(2026, 8, 20),
+        );
         expect((s.lead, s.emphasis), ('Arrived', '14:40'));
         expect(s.progress, 1);
       }

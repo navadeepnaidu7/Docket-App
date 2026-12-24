@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:camera/camera.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../../../core/haptics/haptic_service.dart';
@@ -13,8 +15,9 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/validation/document_validators.dart';
 import '../../../shared/widgets/scan_morph/scan_morph_shaders.dart';
 import '../../../shared/widgets/scan_morph/scan_morph_stage.dart';
+import '../../../shared/widgets/scanner/scanner_card_bloom.dart';
 import '../../../shared/widgets/scanner/scanner_chrome.dart';
-import '../../../shared/widgets/scanner_capture_button.dart';
+import '../../../shared/widgets/scanner/scanner_cropper.dart';
 import '../application/id_media_service.dart';
 import '../application/id_scanner_service.dart';
 import '../domain/id_document.dart';
@@ -22,7 +25,7 @@ import '../domain/id_scan_text.dart';
 import 'cards/id_card_registry.dart';
 import 'id_image_editor.dart';
 
-enum _ScanState { permission, scanning, preparing, morphing, error }
+enum _ScanState { permission, scanning, morphing, error }
 
 class IdScannerScreen extends StatefulWidget {
   const IdScannerScreen({super.key, required this.type});
@@ -34,9 +37,12 @@ class IdScannerScreen extends StatefulWidget {
 }
 
 class _IdScannerScreenState extends State<IdScannerScreen>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   CameraController? _controller;
   bool _isCapturing = false;
+  bool _pickingMedia = false;
+  bool _torchOn = false;
+  bool _torchSupported = true;
   _ScanState _state = _ScanState.scanning;
   String? _capturedImagePath;
   String _errorMessage = '';
@@ -50,6 +56,10 @@ class _IdScannerScreenState extends State<IdScannerScreen>
   String _morphStatusText = '';
   int _morphRun = 0;
 
+  late final AnimationController _bloomCtrl;
+  ui.Image? _bloomCardImage;
+  double _liveAura = 0.0;
+
   /// Preview frames are read while the camera is up and pooled here. The
   /// shutter fires by itself once the number agrees across frames (or a
   /// signed Aadhaar QR is read), and the pooled fields back up whatever the
@@ -59,6 +69,8 @@ class _IdScannerScreenState extends State<IdScannerScreen>
   Rect _region = const Rect.fromLTRB(0, 0, 1, 1);
   int _frames = 0;
   bool _locked = false;
+
+  static const double _cardAspect = 1.586;
 
   // Preview editable controllers
   late final TextEditingController _nameCtrl;
@@ -72,6 +84,10 @@ class _IdScannerScreenState extends State<IdScannerScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _bloomCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 520),
+    );
     unawaited(ScanMorphShaders.warmUp());
 
     _nameCtrl = TextEditingController();
@@ -88,8 +104,11 @@ class _IdScannerScreenState extends State<IdScannerScreen>
   void dispose() {
     _importSession.close();
     WidgetsBinding.instance.removeObserver(this);
+    unawaited(_setTorch(false));
     unawaited(_reader?.stop());
     _controller?.dispose();
+    _bloomCardImage?.dispose();
+    _bloomCtrl.dispose();
     _alignedImage?.dispose();
     _morphController.dispose();
     _nameCtrl.dispose();
@@ -109,11 +128,14 @@ class _IdScannerScreenState extends State<IdScannerScreen>
     if (controller == null || !controller.value.isInitialized) return;
     if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused) {
+      unawaited(_setTorch(false));
       unawaited(_reader?.stop());
       controller.pausePreview();
     } else if (state == AppLifecycleState.resumed) {
       controller.resumePreview();
-      if (_state == _ScanState.scanning) unawaited(_reader?.start());
+      if (_state == _ScanState.scanning && !_isCapturing && !_pickingMedia) {
+        unawaited(_reader?.start());
+      }
     }
   }
 
@@ -163,8 +185,32 @@ class _IdScannerScreenState extends State<IdScannerScreen>
     }
   }
 
+  Future<void> _setTorch(bool on) async {
+    final CameraController? controller = _controller;
+    if (controller == null || !controller.value.isInitialized) return;
+    if (!_torchSupported && on) return;
+    try {
+      await controller.setFlashMode(on ? FlashMode.torch : FlashMode.off);
+      if (mounted && _torchOn != on) {
+        setState(() => _torchOn = on);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _torchOn = false;
+          if (on) _torchSupported = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _toggleTorch() async {
+    HapticService.select();
+    await _setTorch(!_torchOn);
+  }
+
   Future<void> _readFrame(LiveFrame frame) async {
-    if (_state != _ScanState.scanning || _isCapturing) return;
+    if (_state != _ScanState.scanning || _isCapturing || _pickingMedia) return;
     // QR decoding costs as much as OCR, and a QR does not change between
     // frames, so it is tried on every third frame until one is read.
     final readQr = !_votes.hasQrData && _frames++ % 3 == 0;
@@ -174,17 +220,33 @@ class _IdScannerScreenState extends State<IdScannerScreen>
       _region,
       readQr: readQr,
     );
-    if (!mounted || reading == null || _isCapturing) return;
+    if (!mounted || reading == null || _isCapturing || _pickingMedia) return;
     _votes.add(reading.result);
     _votes.addQr(reading.qrCodeData);
+    final bool hasSignal =
+        !reading.result.isEmpty || reading.qrCodeData.isNotEmpty;
     final ready = _votes.ready;
-    if (ready != _locked) setState(() => _locked = ready);
+    final double targetAura = ready ? 1.0 : (hasSignal ? 0.56 : 0.0);
+    if (ready != _locked || (targetAura - _liveAura).abs() > 0.05) {
+      setState(() {
+        _locked = ready;
+        _liveAura = targetAura;
+      });
+    }
     if (ready) unawaited(_capture());
+  }
+
+  void _resetBloom() {
+    _bloomCtrl.stop();
+    _bloomCtrl.value = 0.0;
+    _bloomCardImage?.dispose();
+    _bloomCardImage = null;
   }
 
   Future<void> _resumeScanning() async {
     _votes.clear();
     _frames = 0;
+    _resetBloom();
     _alignedImage?.dispose();
     _alignedImage = null;
     _highlightBoxes = const <Rect>[];
@@ -192,6 +254,7 @@ class _IdScannerScreenState extends State<IdScannerScreen>
     setState(() {
       _state = _ScanState.scanning;
       _locked = false;
+      _liveAura = 0.0;
     });
     try {
       await _controller?.resumePreview();
@@ -199,90 +262,234 @@ class _IdScannerScreenState extends State<IdScannerScreen>
     await _reader?.start();
   }
 
+  /// Captures from the live camera, isolates strictly the aligned card out of
+  /// the full photo, plays the split-second prismatic recognition bloom right
+  /// inside the card window, and hands straight into the Cinematic scan-and-
+  /// portal morph.
   Future<void> _capture() async {
     if (_isCapturing ||
+        _pickingMedia ||
         _controller == null ||
         !_controller!.value.isInitialized) {
       return;
     }
+    final Size screenSize = MediaQuery.sizeOf(context);
+    final bool reduceMotion = MediaQuery.disableAnimationsOf(context);
     _isCapturing = true;
     HapticService.impact();
-    setState(() => _state = _ScanState.preparing);
+    setState(() {
+      _locked = true;
+      _liveAura = 1.0;
+    });
+
+    String? rawShotPath;
     try {
       await _reader?.stop();
       final xFile = await _controller!.takePicture();
-      _capturedImagePath = xFile.path;
-      final bytes = await normaliseIdImage(
-        await File(xFile.path).readAsBytes(),
-      );
-      if (!mounted) return;
-      final edited = await Navigator.of(context).push<Uint8List>(
-        MaterialPageRoute(builder: (_) => IdImageEditor(bytes: bytes)),
-      );
-      if (!mounted) return;
-      if (edited == null) {
-        await _resumeScanning();
-        return;
-      }
+      rawShotPath = xFile.path;
 
-      // Decode the user-confirmed aligned card image and immediately start the
-      // cinematic scan sweep while OCR extracts fields in parallel.
-      final ui.Image decoded = await decodeImageFromList(edited);
+      final CroppedCardCapture? cropped = await cropCardFromCameraPhoto(
+        sourcePath: rawShotPath,
+        screenSize: screenSize,
+        aspectRatio: _cardAspect,
+        bleedFraction: 0.03,
+        writeTempFile: true,
+        tempPrefix: 'id_scan_card',
+      );
       if (!mounted) {
-        decoded.dispose();
+        cropped?.image.dispose();
+        await _deleteQuiet(cropped?.tempPath);
+        await _deleteQuiet(rawShotPath);
         return;
       }
-      final Size imageSize = Size(
-        decoded.width.toDouble(),
-        decoded.height.toDouble(),
-      );
-      _alignedImage?.dispose();
-      _alignedImage = decoded;
-      _alignedAspectRatio = (decoded.width / decoded.height).clamp(0.55, 1.85);
-      _highlightBoxes = const <Rect>[];
-      _morphStatusText = 'Reading ${_docLabel(widget.type)}…';
-      _morphRun++;
-      setState(() => _state = _ScanState.morphing);
 
-      final working = await _importSession.workingImage(edited);
-      final extraction = await IdScannerService.processImageWithHighlights(
-        working.path,
-        widget.type,
-        imageSize: imageSize,
-      );
-      if (!mounted) return;
-      final still = extraction.result;
-      final live = _votes.result;
-      // Settled frame votes outrank one photo; the photo fills the rest.
-      final merged = still == null ? live : preferIdFields(live, still);
-      final result = merged.isEmpty
-          ? null
-          : IdScannerService.finish(merged, merged.qrCodeData);
-      if (result != null) {
-        _qrCodeData = result.qrCodeData;
-        _populateControllers(result);
-        setState(() {
-          _highlightBoxes = extraction.highlightBoxes;
-          _morphStatusText = 'Securing details…';
-        });
-        _morphController.markExtractionReady();
+      late final Uint8List cardBytes;
+      late final ui.Image bloomImage;
+      if (cropped != null && cropped.tempPath != null) {
+        cardBytes = cropped.pngBytes;
+        bloomImage = cropped.image;
+        _capturedImagePath = cropped.tempPath;
+        unawaited(_deleteQuiet(rawShotPath));
+        rawShotPath = null;
       } else {
-        setState(() {
-          _state = _ScanState.error;
-          _errorMessage =
-              'Could not detect ${_docLabel(widget.type)} data.\nEnsure the card is flat, well-lit, and fully visible.';
-        });
+        cropped?.image.dispose();
+        cardBytes = await normaliseIdImage(
+          await File(rawShotPath).readAsBytes(),
+        );
+        bloomImage = await decodeImageFromList(cardBytes);
+        _capturedImagePath = rawShotPath;
+        rawShotPath = null;
       }
+
+      // Split-second prismatic recognition bloom covering the isolated card.
+      if (!reduceMotion) {
+        _bloomCardImage?.dispose();
+        setState(() => _bloomCardImage = bloomImage);
+        _bloomCtrl.value = 0.0;
+        HapticService.select();
+        await _bloomCtrl.animateTo(
+          0.48,
+          duration: const Duration(milliseconds: 340),
+          curve: Curves.easeOutCubic,
+        );
+        if (!mounted) return;
+      } else {
+        bloomImage.dispose();
+      }
+
+      await _setTorch(false);
+      // Hand off to ScanMorphStage using a fresh decoded image (bloom cleanup
+      // disposes _bloomCardImage cleanly).
+      final ui.Image morphImage = await decodeImageFromList(cardBytes);
+      if (!mounted) {
+        morphImage.dispose();
+        return;
+      }
+      _resetBloom();
+      await _startMorphAndExtract(bytes: cardBytes, decoded: morphImage);
     } catch (_) {
+      await _deleteQuiet(rawShotPath);
       if (mounted) {
+        _resetBloom();
         setState(() {
           _state = _ScanState.error;
           _errorMessage = 'Capture failed. Please try again.';
+          _locked = false;
+          _liveAura = 0.0;
         });
       }
     } finally {
       _isCapturing = false;
     }
+  }
+
+  /// Left dock Media action: pick a photo from the library, let the user align
+  /// its corners if unaligned, then run the same Cinematic scan-and-portal
+  /// morph into review.
+  Future<void> _pickFromGallery() async {
+    if (_isCapturing || _pickingMedia) return;
+    _pickingMedia = true;
+    setState(() {});
+
+    String? tempCopy;
+    try {
+      await _setTorch(false);
+      await _reader?.stop();
+      final XFile? picked = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+      );
+      if (!mounted) return;
+      if (picked == null) {
+        if (_state == _ScanState.scanning) unawaited(_reader?.start());
+        return;
+      }
+
+      _isCapturing = true;
+      tempCopy = await copyPickedImageToTemp(
+        picked.path,
+        prefix: 'id_pick_orig',
+      );
+      final Uint8List normalised = await normaliseIdImage(
+        await File(tempCopy).readAsBytes(),
+      );
+      if (!mounted) {
+        await _deleteQuiet(tempCopy);
+        return;
+      }
+      final Uint8List? edited = await Navigator.of(context).push<Uint8List>(
+        MaterialPageRoute<Uint8List>(
+          builder: (_) => IdImageEditor(bytes: normalised),
+        ),
+      );
+      if (!mounted) {
+        await _deleteQuiet(tempCopy);
+        return;
+      }
+      if (edited == null) {
+        await _deleteQuiet(tempCopy);
+        await _resumeScanning();
+        return;
+      }
+
+      _capturedImagePath = tempCopy;
+      tempCopy = null;
+      final ui.Image decoded = await decodeImageFromList(edited);
+      if (!mounted) {
+        decoded.dispose();
+        return;
+      }
+      await _startMorphAndExtract(bytes: edited, decoded: decoded);
+    } catch (_) {
+      await _deleteQuiet(tempCopy);
+      if (mounted) {
+        setState(() {
+          _state = _ScanState.error;
+          _errorMessage =
+              'Could not open that photo. Please try another image.';
+          _locked = false;
+          _liveAura = 0.0;
+        });
+      }
+    } finally {
+      _isCapturing = false;
+      _pickingMedia = false;
+      if (mounted) setState(() {});
+    }
+  }
+
+  Future<void> _startMorphAndExtract({
+    required Uint8List bytes,
+    required ui.Image decoded,
+  }) async {
+    final Size imageSize = Size(
+      decoded.width.toDouble(),
+      decoded.height.toDouble(),
+    );
+    _alignedImage?.dispose();
+    _alignedImage = decoded;
+    _alignedAspectRatio = (decoded.width / decoded.height).clamp(0.55, 1.85);
+    _highlightBoxes = const <Rect>[];
+    _morphStatusText = 'Reading ${_docLabel(widget.type)}…';
+    _morphRun++;
+    setState(() => _state = _ScanState.morphing);
+
+    final working = await _importSession.workingImage(bytes);
+    final extraction = await IdScannerService.processImageWithHighlights(
+      working.path,
+      widget.type,
+      imageSize: imageSize,
+    );
+    if (!mounted) return;
+    final still = extraction.result;
+    final live = _votes.result;
+    // Settled frame votes outrank one photo; the photo fills the rest.
+    final merged = still == null ? live : preferIdFields(live, still);
+    final result = merged.isEmpty
+        ? null
+        : IdScannerService.finish(merged, merged.qrCodeData);
+    if (result != null) {
+      _qrCodeData = result.qrCodeData;
+      _populateControllers(result);
+      setState(() {
+        _highlightBoxes = extraction.highlightBoxes;
+        _morphStatusText = 'Securing details…';
+      });
+      _morphController.markExtractionReady();
+    } else {
+      setState(() {
+        _state = _ScanState.error;
+        _errorMessage =
+            'Could not detect ${_docLabel(widget.type)} data.\nEnsure the card is flat, well-lit, and fully visible.';
+      });
+    }
+  }
+
+  Future<void> _deleteQuiet(String? path) async {
+    if (path == null) return;
+    try {
+      final File file = File(path);
+      if (await file.exists()) await file.delete();
+    } catch (_) {}
   }
 
   void _populateControllers(IdScanResult r) {
@@ -319,6 +526,7 @@ class _IdScannerScreenState extends State<IdScannerScreen>
   );
 
   void _retake() {
+    unawaited(_deleteQuiet(_capturedImagePath));
     _capturedImagePath = null;
     _errorMessage = '';
     _qrCodeData = '';
@@ -326,96 +534,111 @@ class _IdScannerScreenState extends State<IdScannerScreen>
   }
 
   String _docLabel(IdDocumentType t) =>
-      t == IdDocumentType.pan ? 'PAN Card' : 'Aadhaar Card';
+      t == IdDocumentType.pan ? 'PAN card' : 'Aadhaar card';
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: switch (_state) {
-        _ScanState.permission => _buildPermissionDenied(),
-        _ScanState.scanning => _buildScanning(),
-        _ScanState.preparing => _buildPreparing(),
-        _ScanState.morphing => _buildMorphAndReview(context),
-        _ScanState.error => _buildError(),
-      },
+    final Brightness statusBarBrightness = _state == _ScanState.morphing
+        ? Theme.of(context).brightness
+        : Brightness.dark;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: AppTheme.systemOverlayStyleFor(brightness: statusBarBrightness),
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: switch (_state) {
+          _ScanState.permission => _buildPermissionDenied(),
+          _ScanState.scanning => _buildScanning(),
+          _ScanState.morphing => _buildMorphAndReview(context),
+          _ScanState.error => _buildError(),
+        },
+      ),
     );
   }
 
   Widget _buildScanning() {
-    if (_controller == null || !_controller!.value.isInitialized) {
+    final CameraController? controller = _controller;
+    if (controller == null || !controller.value.isInitialized) {
       return const Center(
         child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
       );
     }
-    _region = cardGuideRegion(MediaQuery.sizeOf(context));
+    final Size screenSize = MediaQuery.sizeOf(context);
+    final double safeTop = MediaQuery.paddingOf(context).top;
+    final Rect cardRect = scannerGuideRect(
+      screenSize,
+      aspectRatio: _cardAspect,
+    );
+    _region = cardGuideRegion(
+      screenSize,
+      aspect: _cardAspect,
+      frameAspectRatio: uprightCameraAspectRatio(controller, screenSize),
+    );
+
     return Stack(
       fit: StackFit.expand,
       children: <Widget>[
-        CameraPreview(_controller!),
-        CustomPaint(
-          painter: ScannerAlignmentScrim(
-            aspectRatio: 1.586,
-            locked: _locked,
-          ),
+        ScannerCameraView(controller: controller),
+        const CustomPaint(
+          painter: ScannerAlignmentScrim(aspectRatio: _cardAspect),
         ),
-        Align(
-          alignment: Alignment.topCenter,
-          child: ScannerTopBar(
-            title: 'Scan ${_docLabel(widget.type)}',
-            onBack: () => Navigator.of(context).pop(),
-          ),
+        AnimatedBuilder(
+          animation: _bloomCtrl,
+          builder: (BuildContext context, Widget? _) {
+            return ScannerCardBloomOverlay(
+              cardRect: cardRect,
+              cornerRadius: 18.0,
+              liveAura: _liveAura,
+              bloomProgress: _bloomCtrl.value,
+              cardImage: _bloomCardImage,
+            );
+          },
         ),
-        Align(
-          alignment: Alignment.bottomCenter,
-          child: SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 34),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  ScannerStatusPill(
-                    text: _locked
-                        ? 'Card locked · Hold still'
-                        : 'Align ${_docLabel(widget.type)} inside the window',
-                    locked: _locked,
-                  ),
-                  const SizedBox(height: 26),
-                  ScannerCaptureButton(onTap: _capture),
-                ],
-              ),
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          child: ScannerTopBar(onBack: () => Navigator.of(context).pop()),
+        ),
+        Positioned(
+          top: safeTop + 56,
+          left: 28,
+          right: 28,
+          bottom: screenSize.height - cardRect.top + 22,
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            child: ScannerInstructionHeader(
+              title: 'Scan ${_docLabel(widget.type)}',
+              subtitle: 'Position the front inside the frame.',
             ),
+          ),
+        ),
+        Positioned(
+          top: cardRect.bottom + 20,
+          left: 28,
+          right: 28,
+          child: ScannerStatusPill(
+            text: _isCapturing
+                ? 'Reading ${_docLabel(widget.type)}…'
+                : _locked
+                ? 'Hold still'
+                : 'Reads automatically when steady',
+            locked: _locked || _isCapturing,
+          ),
+        ),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: ScannerActionDock(
+            onCapture: _capture,
+            onPickMedia: _pickFromGallery,
+            onToggleFlash: _toggleTorch,
+            flashOn: _torchOn,
+            flashAvailable: _torchSupported,
+            busy: _isCapturing || _pickingMedia,
           ),
         ),
       ],
-    );
-  }
-
-  Widget _buildPreparing() {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          const SizedBox(
-            width: 24,
-            height: 24,
-            child: CircularProgressIndicator(
-              color: Colors.white,
-              strokeWidth: 2,
-            ),
-          ),
-          const SizedBox(height: 18),
-          Text(
-            'Preparing image…',
-            style: AppFonts.ui(
-              color: Colors.white,
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -430,7 +653,7 @@ class _IdScannerScreenState extends State<IdScannerScreen>
       sourceImage: image,
       documentAspectRatio: _alignedAspectRatio,
       documentWidthFactor: _alignedAspectRatio >= 1.1 ? 0.88 : 0.72,
-      documentCornerRadius: 14,
+      documentCornerRadius: 16,
       highlightBoxes: _highlightBoxes,
       scanningStatusText: _morphStatusText,
       destinationBrightness: destBrightness,
@@ -468,34 +691,28 @@ class _IdScannerScreenState extends State<IdScannerScreen>
         child: Column(
           children: <Widget>[
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+              padding: const EdgeInsets.fromLTRB(12, 8, 16, 0),
               child: Row(
                 children: <Widget>[
                   ScannerGlassButton(
-                    icon: Icons.close_rounded,
+                    icon: CupertinoIcons.xmark,
                     onTap: () => Navigator.of(context).pop(),
                     dark: !isDark,
                   ),
                   const Spacer(),
-                  GestureDetector(
-                    onTap: _retake,
-                    child: Container(
-                      height: 36,
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: ink.withValues(alpha: isDark ? 0.12 : 0.08),
-                        borderRadius: BorderRadius.circular(
-                          AppTheme.radiusPill,
-                        ),
-                      ),
-                      child: Text(
-                        'Retake',
-                        style: AppFonts.ui(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w600,
-                          color: ink,
-                        ),
+                  CupertinoButton(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    minimumSize: const Size(44, 40),
+                    onPressed: _retake,
+                    child: Text(
+                      'Retake',
+                      style: AppFonts.ui(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: ink,
                       ),
                     ),
                   ),
@@ -504,7 +721,7 @@ class _IdScannerScreenState extends State<IdScannerScreen>
             ),
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
                 children: <Widget>[
                   Text(
                     isPan ? 'Review PAN card' : 'Review Aadhaar card',
@@ -632,13 +849,13 @@ class _IdScannerScreenState extends State<IdScannerScreen>
   Widget _buildError() {
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.all(28),
+        padding: const EdgeInsets.fromLTRB(24, 8, 24, 28),
         child: Column(
           children: <Widget>[
             Align(
               alignment: Alignment.centerLeft,
               child: ScannerGlassButton(
-                icon: Icons.close_rounded,
+                icon: CupertinoIcons.xmark,
                 onTap: () => Navigator.of(context).pop(),
               ),
             ),
@@ -683,8 +900,20 @@ class _IdScannerScreenState extends State<IdScannerScreen>
             ),
             const SizedBox(height: 12),
             ScannerOutlineButton(
-              label: 'Enter manually',
-              onTap: () => Navigator.of(context).pop(),
+              label: 'Choose from Photos',
+              onTap: _pickFromGallery,
+            ),
+            const SizedBox(height: 12),
+            CupertinoButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: Text(
+                'Enter manually',
+                style: AppFonts.ui(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w500,
+                  color: Colors.white.withValues(alpha: 0.84),
+                ),
+              ),
             ),
             const Spacer(),
           ],
@@ -696,19 +925,19 @@ class _IdScannerScreenState extends State<IdScannerScreen>
   Widget _buildPermissionDenied() {
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.all(28),
+        padding: const EdgeInsets.fromLTRB(24, 8, 24, 28),
         child: Column(
           children: <Widget>[
             Align(
               alignment: Alignment.centerLeft,
               child: ScannerGlassButton(
-                icon: Icons.close_rounded,
+                icon: CupertinoIcons.xmark,
                 onTap: () => Navigator.of(context).pop(),
               ),
             ),
             const Spacer(),
             Icon(
-              Icons.camera_alt_outlined,
+              CupertinoIcons.camera,
               color: Colors.white.withValues(alpha: 0.56),
               size: 56,
             ),
@@ -718,17 +947,19 @@ class _IdScannerScreenState extends State<IdScannerScreen>
               textAlign: TextAlign.center,
               style: AppFonts.ui(
                 color: Colors.white,
-                fontSize: 22,
+                fontSize: 24,
                 fontWeight: FontWeight.w700,
+                letterSpacing: -0.5,
               ),
             ),
             const SizedBox(height: 10),
             Text(
-              'Allow camera access to scan your ${_docLabel(widget.type)}.',
+              'Allow camera access to scan your ${_docLabel(widget.type)}, or pick a photo from your library.',
               textAlign: TextAlign.center,
               style: AppFonts.ui(
-                color: Colors.white.withValues(alpha: 0.62),
+                color: Colors.white.withValues(alpha: 0.64),
                 fontSize: 15,
+                height: 1.4,
               ),
             ),
             const SizedBox(height: 28),
@@ -739,8 +970,20 @@ class _IdScannerScreenState extends State<IdScannerScreen>
             ),
             const SizedBox(height: 12),
             ScannerOutlineButton(
-              label: 'Enter manually',
-              onTap: () => Navigator.of(context).pop(),
+              label: 'Choose from Photos',
+              onTap: _pickFromGallery,
+            ),
+            const SizedBox(height: 12),
+            CupertinoButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: Text(
+                'Enter manually',
+                style: AppFonts.ui(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w500,
+                  color: Colors.white.withValues(alpha: 0.84),
+                ),
+              ),
             ),
             const Spacer(),
           ],

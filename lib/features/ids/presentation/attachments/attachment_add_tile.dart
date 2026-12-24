@@ -40,10 +40,7 @@ class AttachmentAddTile extends StatelessWidget {
           AppTheme.elevated(brightness),
         ],
       ),
-      border: Border.all(
-        color: inkColor.withValues(alpha: 0.10),
-        width: 1.0,
-      ),
+      border: Border.all(color: inkColor.withValues(alpha: 0.10), width: 1.0),
       borderRadius: BorderRadius.circular(borderRadius),
       boxShadow: <BoxShadow>[
         BoxShadow(
@@ -69,11 +66,7 @@ class AttachmentAddTile extends StatelessWidget {
               color: accentColor.withValues(alpha: 0.14),
               shape: BoxShape.circle,
             ),
-            child: Icon(
-              Icons.add_rounded,
-              size: 26,
-              color: accentColor,
-            ),
+            child: Icon(Icons.add_rounded, size: 26, color: accentColor),
           ),
           const SizedBox(height: 14.0),
           Text(
@@ -97,11 +90,7 @@ class AttachmentAddTile extends StatelessWidget {
       );
     } else {
       tileContent = Center(
-        child: Icon(
-          Icons.add_rounded,
-          size: 22,
-          color: accentColor,
-        ),
+        child: Icon(Icons.add_rounded, size: 22, color: accentColor),
       );
     }
 

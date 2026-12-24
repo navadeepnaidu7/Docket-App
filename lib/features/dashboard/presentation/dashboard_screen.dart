@@ -10,7 +10,6 @@ import '../../../core/motion/smooth_curves.dart';
 import '../../../core/motion/studio_page_route.dart';
 
 import '../../cards/application/card_list_provider.dart';
-import '../../cards/application/payment_card_stack_provider.dart';
 import '../../cards/application/card_providers.dart';
 import '../../cards/domain/payment_card.dart';
 import '../../cards/presentation/card_scan_screen.dart';
@@ -34,12 +33,12 @@ import '../../tickets/presentation/tickets_tab.dart';
 import '../../../shared/widgets/scan_morph/scan_morph_shaders.dart';
 
 import '../../../core/wallet/wallet_backdrop_tilt.dart';
-import '../../../core/wallet/wallet_filter.dart';
 import '../../../core/wallet/wallet_items.dart';
 import '../../../core/dev/dev_flags_provider.dart';
 import '../../auth/application/auth_session_provider.dart';
 import '../application/search_button_provider.dart';
 import '../application/wallet_filter_provider.dart';
+import '../application/wallet_items_provider.dart';
 import '../application/trash_provider.dart';
 import '../application/wallet_order_provider.dart';
 import '../../../core/wallet/wallet_loading_provider.dart';
@@ -116,9 +115,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
 
   void _onMenuToggle() {
     if (_showHomeMenu.value) {
-      setState(() {
-        _openedMode = _viewMode.value;
-      });
+      // The picker already listens to _showHomeMenu.
+      _openedMode = _viewMode.value;
     }
   }
 
@@ -427,14 +425,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
     );
   }
 
-  bool _ordersEqual(List<String> a, List<String> b) {
-    if (a.length != b.length) return false;
-    for (int i = 0; i < a.length; i++) {
-      if (a[i] != b[i]) return false;
-    }
-    return true;
-  }
-
   void _openSettings() {
     // Never leave the home-menu barrier open under a pushed route.
     if (_showHomeMenu.value) {
@@ -586,98 +576,54 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
     );
   }
 
+  bool get _storesReadable =>
+      ref.read(walletOrderProvider.notifier).isLoaded &&
+      !SecureDocumentStore.isUnreadable('saved_passports') &&
+      !SecureDocumentStore.isUnreadable('saved_id_documents') &&
+      !SecureDocumentStore.isUnreadable(savedPaymentCardsKey) &&
+      !SecureDocumentStore.isUnreadable('wallet_items_order');
+
   @override
   Widget build(BuildContext context) {
     final List<PassportProfile> passports = ref.watch(passportListProvider);
     final List<IdDocument> idDocs = ref.watch(idListProvider);
     final List<PaymentCard> cards = ref.watch(cardListProvider);
-    final List<String> order = ref.watch(walletOrderProvider);
-
-    final activeIds = activeWalletItemIds(
-      passports: passports,
-      idDocs: idDocs,
-      cards: cards,
-    );
-    final reconciledOrder = reconcileWalletOrder(
-      order: order,
-      activeIds: activeIds,
-    );
-    final canReconcile =
-        !ref.watch(walletLoadingProvider) &&
-        ref.read(walletOrderProvider.notifier).isLoaded &&
-        !SecureDocumentStore.isUnreadable('saved_passports') &&
-        !SecureDocumentStore.isUnreadable('saved_id_documents') &&
-        !SecureDocumentStore.isUnreadable(savedPaymentCardsKey) &&
-        !SecureDocumentStore.isUnreadable('wallet_items_order');
-    if (canReconcile && !_ordersEqual(reconciledOrder, order)) {
+    final ordered = ref.watch(orderedWalletProvider);
+    final view = ref.watch(walletViewProvider);
+    final items = ordered.items;
+    final displayItems = view.pages;
+    if (!ref.watch(walletLoadingProvider) &&
+        _storesReadable &&
+        ordered.repair != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
         // Loads can complete between build and this callback. Reconcile the
         // latest complete lists rather than persisting a stale partial wallet.
-        if (ref.read(walletLoadingProvider)) return;
-        final currentOrder = ref.read(walletOrderProvider);
-        final next = reconcileWalletOrder(
-          order: currentOrder,
-          activeIds: activeWalletItemIds(
-            passports: ref.read(passportListProvider),
-            idDocs: ref.read(idListProvider),
-            cards: ref.read(cardListProvider),
-          ),
-        );
-        if (!_ordersEqual(next, currentOrder)) {
+        if (!mounted || ref.read(walletLoadingProvider) || !_storesReadable) {
+          return;
+        }
+        final next = ref.read(orderedWalletProvider).repair;
+        if (next != null) {
           ref.read(walletOrderProvider.notifier).saveOrder(next);
         }
       });
     }
 
-    final List<Object> items = sortWalletItems(
-      passports: passports,
-      idDocs: idDocs,
-      cards: cards,
-      order: reconciledOrder,
-    );
-
-    final bool filterEnabled = ref.watch(walletFilterEnabledProvider);
-    // Watched here, not in the nested builders below: ref.watch is only valid
-    // during this ConsumerState's own build.
     final bool searchButtonEnabled = ref.watch(searchButtonEnabledProvider);
-    WalletFilterCategory filterCategory = ref.watch(
-      walletFilterCategoryProvider,
-    );
-    final List<WalletFilterCategory> filterOptions = walletFilterOptionsFor(
-      items,
-    );
-    if (filterEnabled && !filterOptions.contains(filterCategory)) {
-      filterCategory = WalletFilterCategory.all;
+    if (view.resetFilter) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
+        if (!mounted || !ref.read(walletViewProvider).resetFilter) return;
         ref.read(walletFilterCategoryProvider.notifier).resetToAll();
       });
     }
 
-    final List<Object> filteredItems = filterEnabled
-        ? filterWalletItems(items: items, category: filterCategory)
-        : items;
-    final List<Object> displayItems = ref.watch(paymentCardStackProvider)
-        ? groupWalletPaymentCards(filteredItems)
-        : filteredItems;
-
     final AuthSession session = ref.watch(authSessionProvider);
-    final PassIngestUiState passIngest = ref.watch(
-      passIngestControllerProvider,
-    );
     final String meshSeed = _profileMeshSeed(
       session: session,
       passports: passports,
       idDocs: idDocs,
       cards: cards,
     );
-    final List<Color> meshWashes = walletWashColors(
-      passports: passports,
-      idDocs: idDocs,
-      cards: cards,
-      scheme: ref.watch(devFlagsProvider).cardFluidScheme,
-    );
+    final List<Color> meshWashes = ref.watch(_meshWashesProvider);
 
     // Continuous backdrop / card animations keep burning GPU while Settings (or
     // any other route) covers the dashboard. Mute tickers while covered so the
@@ -804,6 +750,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                                 ids: IdsTab(
                                   items: displayItems,
                                   allItems: items,
+                                  filterOptions: view.options,
                                   onDeletePassport: _showDeleteDialog,
                                   onDeleteId: _showDeleteIdDialog,
                                   onDeleteCard: _showDeleteCardDialog,
@@ -939,28 +886,43 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                   children: [
                     PillTabBar(controller: _tabCtrl),
                     const SizedBox(width: 10),
-                    AddFab(
-                      onTap: _showAddSheet,
-                      enabled: _tabCtrl.index == 0 || passIngest.isIdle,
-                      semanticLabel: _tabCtrl.index == 1
-                          ? 'Add pass'
-                          : 'Add document',
+                    Consumer(
+                      builder: (context, ref, _) => AddFab(
+                        onTap: _showAddSheet,
+                        enabled:
+                            _tabCtrl.index == 0 ||
+                            ref.watch(
+                              passIngestControllerProvider.select(
+                                (state) => state.isIdle,
+                              ),
+                            ),
+                        semanticLabel: _tabCtrl.index == 1
+                            ? 'Add pass'
+                            : 'Add document',
+                      ),
                     ),
                   ],
                 ),
               ),
             ),
-            if (passIngestUsesFileMorph(passIngest))
-              Positioned.fill(
-                child: PassIngestMorphOverlay(
-                  state: passIngest,
-                  isActive: _tabCtrl.index == 1,
-                  artworkBlend: ref.watch(movieArtworkBlendProvider),
-                  onFinished: () => ref
-                      .read(passIngestControllerProvider.notifier)
-                      .finishSuccess(),
-                ),
-              ),
+            Consumer(
+              builder: (context, ref, _) {
+                final ingest = ref.watch(passIngestControllerProvider);
+                if (!passIngestUsesFileMorph(ingest)) {
+                  return const SizedBox.shrink();
+                }
+                return Positioned.fill(
+                  child: PassIngestMorphOverlay(
+                    state: ingest,
+                    isActive: _tabCtrl.index == 1,
+                    artworkBlend: ref.watch(movieArtworkBlendProvider),
+                    onFinished: () => ref
+                        .read(passIngestControllerProvider.notifier)
+                        .finishSuccess(),
+                  ),
+                );
+              },
+            ),
           ],
         ),
       ),
@@ -986,6 +948,17 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
     );
   }
 }
+
+final _meshWashesProvider = Provider.autoDispose(
+  (ref) => walletWashColors(
+    passports: ref.watch(passportListProvider),
+    idDocs: ref.watch(idListProvider),
+    cards: ref.watch(cardListProvider),
+    scheme: ref.watch(
+      devFlagsProvider.select((flags) => flags.cardFluidScheme),
+    ),
+  ),
+);
 
 /// Stable seed for the top-bar mesh: prefer account identity, then wallet docs.
 String _profileMeshSeed({

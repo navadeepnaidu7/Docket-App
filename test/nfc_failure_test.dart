@@ -24,7 +24,11 @@ void main() {
       titles.add(f.title);
     }
 
-    expect(titles.length, codes.length, reason: 'titles must be distinguishable');
+    expect(
+      titles.length,
+      codes.length,
+      reason: 'titles must be distinguishable',
+    );
   });
 
   test('a bad BAC triple offers to fix the details, not a blind retry', () {
@@ -43,7 +47,10 @@ void main() {
       NfcFailure.fromCode('NFC_UNAVAILABLE').primary,
       NfcRecovery.openSettings,
     );
-    expect(NfcFailure.fromCode('UNAVAILABLE').primary, NfcRecovery.openSettings);
+    expect(
+      NfcFailure.fromCode('UNAVAILABLE').primary,
+      NfcRecovery.openSettings,
+    );
   });
 
   test('a non-ICAO tag does not suggest retrying forever', () {

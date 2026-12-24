@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -601,75 +602,182 @@ class _PassParticlePainter extends CustomPainter {
 
   static final List<_ParticleSeed> _seeds = _makeSeeds();
   static const double _tau = math.pi * 2;
+  static const double _invTau = 1.0 / _tau;
+
+  // Precomputed time-invariant per-particle arrays so the 60-120fps paint loop
+  // avoids 840 Color.lerp, 960 math.pow, and 25 MaskFilter.blur calls per frame.
+  static final Float32List _preDepth = Float32List.fromList([
+    for (final s in _seeds) (s.depth + 1) / 2,
+  ]);
+  static final Float32List _preEdge = Float32List.fromList([
+    for (final s in _seeds) 1 - _smoothstep((s.radial - 0.8) / 0.2),
+  ]);
+  static final Float32List _preRadialBase = Float32List.fromList([
+    for (final s in _seeds) 0.2 + s.radial * 0.8,
+  ]);
+  static final Float32List _prePowDelta = Float32List.fromList([
+    for (final s in _seeds) (1.8 + s.speed * 0.4) - 2.0,
+  ]);
+  static final Uint8List _preFalls = Uint8List.fromList([
+    for (final s in _seeds) s.speed > 0.68 ? 2 : 1,
+  ]);
+  static final Float32List _prePerspX = Float32List.fromList([
+    for (var i = 0; i < _seeds.length; i++) 0.78 + _preDepth[i] * 0.26,
+  ]);
+  static final Float32List _prePerspY = Float32List.fromList([
+    for (var i = 0; i < _seeds.length; i++) 0.7 + _preDepth[i] * 0.2,
+  ]);
+  static final Float32List _preBodyOpDark = Float32List.fromList([
+    for (var i = 0; i < _seeds.length; i++)
+      _seeds[i].alpha * (0.38 + _preDepth[i] * 0.62) * _preEdge[i],
+  ]);
+  static final Float32List _preBodyOpLight = Float32List.fromList([
+    for (var i = 0; i < _seeds.length; i++)
+      (0.72 + _seeds[i].alpha * 0.28) *
+          (0.56 + _preDepth[i] * 0.44) *
+          _preEdge[i],
+  ]);
+  static final Float32List _preGrainDark = Float32List.fromList([
+    for (var i = 0; i < _seeds.length; i++)
+      0.24 + _seeds[i].size * 0.48 + _preDepth[i] * _preDepth[i] * 0.48,
+  ]);
+  static final Float32List _preGrainLight = Float32List.fromList([
+    for (var i = 0; i < _seeds.length; i++)
+      0.38 + _seeds[i].size * 0.54 + _preDepth[i] * _preDepth[i] * 0.7,
+  ]);
+  static final List<Color> _preColorDark = List<Color>.generate(_seeds.length, (
+    i,
+  ) {
+    return Color.lerp(
+      const Color(0xFFF9FAFF),
+      const Color(0xFFA9C8E8),
+      _seeds[i].coolness * 0.5,
+    )!;
+  }, growable: false);
+  static final List<Color> _preColorLight = List<Color>.generate(
+    _seeds.length,
+    (i) {
+      return Color.lerp(
+        const Color(0xFF202228),
+        const Color(0xFF686C74),
+        0.12 + (1 - _preDepth[i]) * 0.55,
+      )!;
+    },
+    growable: false,
+  );
+
+  // Fast approximation of pow(cycle, 2 + delta) for cycle in [0, 1] and
+  // delta in [-0.2, +0.2]: avoids 960 transcendental math.pow calls per frame.
+  @pragma('vm:prefer-inline')
+  static double _fastGravity(double cycle, double powDelta) {
+    final double sq = cycle * cycle;
+    return sq * (1.0 + powDelta * (cycle - 1.0));
+  }
+
+  final Paint _particlePaint = Paint()..style = PaintingStyle.fill;
+  final Paint _trailPaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round;
+  final Paint _haloPaint = Paint()..style = PaintingStyle.fill;
 
   @override
   void paint(Canvas canvas, Size size) {
     final Offset center = Offset(size.width / 2, size.height * 0.48);
     final double radius = math.min(size.width * 0.44, size.height * 0.34);
-    final Color particleBright = isDark
-        ? const Color(0xFFF9FAFF)
-        : const Color(0xFF202228);
     final Color particleCool = isDark
         ? const Color(0xFFA9C8E8)
         : const Color(0xFF686C74);
     final double time = reduceMotion ? 0 : flow.value * _tau;
+    final double timeNorm = time * _invTau;
+    final double prevTimeNorm = (time - 0.055) * _invTau;
     final double settle = outcome.value;
     final double motionSettle = _smoothstep(settle);
+    final double stageVal = loadingStage.value;
+    final double gravityScale = 0.9 + stageVal * 0.06;
+    final double swirlScale = 2.6 + stageVal * 0.35;
+    final double outcomeFade = mode == _ParticleMode.success
+        ? (1 - _smoothstep((settle - 0.18) / 0.82))
+        : (mode != _ParticleMode.loading ? (1 - _smoothstep(settle)) : 1.0);
 
-    final Paint particle = Paint()..style = PaintingStyle.fill;
-    final Paint trail = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-    final Paint halo = Paint()
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.2);
+    final Paint particle = _particlePaint;
+    final Paint trail = _trailPaint;
+    final Paint halo = _haloPaint;
 
     // Light surfaces use crisp graphite and tonal depth. Reserve luminous
     // atmosphere for dark surfaces, where it actually adds contrast.
     if (isDark) {
       final double atmosphere = 0.055 * (1 - settle);
-      canvas.drawCircle(
-        center,
-        radius * 1.1,
-        Paint()
-          ..shader = ui.Gradient.radial(
-            center,
-            radius * 1.1,
-            <Color>[
-              particleCool.withValues(alpha: atmosphere),
-              particleCool.withValues(alpha: atmosphere * 0.4),
-              particleCool.withValues(alpha: 0),
-            ],
-            <double>[0, 0.48, 1],
-          ),
-      );
+      if (atmosphere > 0.001) {
+        canvas.drawCircle(
+          center,
+          radius * 1.1,
+          Paint()
+            ..shader = ui.Gradient.radial(
+              center,
+              radius * 1.1,
+              <Color>[
+                particleCool.withValues(alpha: atmosphere),
+                particleCool.withValues(alpha: atmosphere * 0.4),
+                particleCool.withValues(alpha: 0),
+              ],
+              <double>[0, 0.48, 1],
+            ),
+        );
+      }
     }
 
-    for (int i = 0; i < _seeds.length; i++) {
+    if (outcomeFade <= 0.004) return;
+
+    final List<Color> baseColors = isDark ? _preColorDark : _preColorLight;
+    final Float32List bodyOps = isDark ? _preBodyOpDark : _preBodyOpLight;
+    final Float32List grainRadii = isDark ? _preGrainDark : _preGrainLight;
+    final double cx = center.dx;
+    final double cy = center.dy;
+    final int count = _seeds.length;
+
+    for (int i = 0; i < count; i++) {
       final _ParticleSeed seed = _seeds[i];
-      final Offset roaming = _flowPosition(
-        seed,
-        center: center,
-        radius: radius,
-        time: time,
-        stage: loadingStage.value,
+      final int falls = _preFalls[i];
+      final double cycle = (seed.phase + timeNorm * falls) % 1.0;
+      final double life =
+          _smoothstep(cycle / 0.14) * _smoothstep((1 - cycle) / 0.16);
+      if (life <= 0.004) continue;
+
+      final double shimmer = reduceMotion
+          ? 0.82
+          : 0.84 + 0.16 * math.sin(time + seed.phase * _tau);
+      final double alpha = bodyOps[i] * shimmer * life * outcomeFade;
+      if (alpha <= 0.004) continue;
+
+      final double gravity = _fastGravity(cycle, _prePowDelta[i]);
+      final double distNorm = _preRadialBase[i] * (1 - gravity * gravityScale);
+      final double distance = radius * distNorm;
+      final double angle =
+          seed.angle +
+          (1 - distNorm) * swirlScale +
+          seed.drift * 0.14 * math.sin(cycle * math.pi);
+      final double x = math.cos(angle) * distance * _prePerspX[i];
+      final double y = math.sin(angle) * distance * _prePerspY[i];
+      Offset position = Offset(
+        cx + x + y * 0.16,
+        cy + y - x * 0.12 + seed.depth * radius * 0.08 * (1 - gravity),
       );
 
-      Offset position = roaming;
       if (!reduceMotion && mode == _ParticleMode.archive) {
         position = Offset.lerp(
-          roaming,
+          position,
           _archiveTarget(seed, center, radius),
           motionSettle,
         )!;
       } else if (!reduceMotion && mode == _ParticleMode.failure) {
         position = Offset.lerp(
-          roaming,
+          position,
           _failureTarget(seed, center, radius),
           motionSettle,
         )!;
       } else if (!reduceMotion && mode == _ParticleMode.success) {
         position = _successPosition(
-          roaming,
+          position,
           seed,
           center: center,
           radius: radius,
@@ -677,29 +785,7 @@ class _PassParticlePainter extends CustomPainter {
         );
       }
 
-      final double cycle = _fallCycle(seed, time);
-      final double depth = _depthFor(seed);
-      final double edge = 1 - _smoothstep((seed.radial - 0.8) / 0.2);
-      final double shimmer = reduceMotion
-          ? 0.82
-          : 0.84 + 0.16 * math.sin(time + seed.phase * _tau);
-      final double life =
-          _smoothstep(cycle / 0.14) * _smoothstep((1 - cycle) / 0.16);
-      final double bodyOpacity = isDark
-          ? seed.alpha * (0.38 + depth * 0.62)
-          : (0.72 + seed.alpha * 0.28) * (0.56 + depth * 0.44);
-      double alpha = bodyOpacity * edge * shimmer * life;
-      if (mode == _ParticleMode.success) {
-        alpha *= 1 - _smoothstep((settle - 0.18) / 0.82);
-      } else if (mode != _ParticleMode.loading) {
-        alpha *= 1 - _smoothstep(settle);
-      }
-
-      final Color baseColor = Color.lerp(
-        particleBright,
-        particleCool,
-        isDark ? seed.coolness * 0.5 : 0.12 + (1 - depth) * 0.55,
-      )!;
+      final Color baseColor = baseColors[i];
       final Color color = mode == _ParticleMode.failure
           ? Color.lerp(baseColor, const Color(0xFFCE756C), motionSettle * 0.65)!
           : baseColor;
@@ -708,12 +794,19 @@ class _PassParticlePainter extends CustomPainter {
           mode == _ParticleMode.loading &&
           cycle > 0.15 &&
           cycle < 0.85) {
-        final Offset previous = _flowPosition(
-          seed,
-          center: center,
-          radius: radius,
-          time: time - 0.055,
-          stage: loadingStage.value,
+        final double pCycle = (seed.phase + prevTimeNorm * falls) % 1.0;
+        final double pGrav = _fastGravity(pCycle, _prePowDelta[i]);
+        final double pDistNorm = _preRadialBase[i] * (1 - pGrav * gravityScale);
+        final double pDist = radius * pDistNorm;
+        final double pAngle =
+            seed.angle +
+            (1 - pDistNorm) * swirlScale +
+            seed.drift * 0.14 * math.sin(pCycle * math.pi);
+        final double px = math.cos(pAngle) * pDist * _prePerspX[i];
+        final double py = math.sin(pAngle) * pDist * _prePerspY[i];
+        final Offset previous = Offset(
+          cx + px + py * 0.16,
+          cy + py - px * 0.12 + seed.depth * radius * 0.08 * (1 - pGrav),
         );
         final Offset tail = Offset.lerp(previous, position, 0.28)!;
         trail
@@ -721,54 +814,16 @@ class _PassParticlePainter extends CustomPainter {
           ..strokeWidth = 0.35 + seed.size * 0.3;
         canvas.drawLine(tail, position, trail);
       }
-      final double grainRadius = isDark
-          ? 0.24 + seed.size * 0.48 + depth * depth * 0.48
-          : 0.38 + seed.size * 0.54 + depth * depth * 0.7;
-      if (isDark && i % 17 == 0 && depth > 0.55) {
-        halo.color = color.withValues(alpha: alpha * 0.32);
-        canvas.drawCircle(position, grainRadius * 2, halo);
+      final double grainRadius = grainRadii[i];
+      if (isDark && i % 17 == 0 && _preDepth[i] > 0.55) {
+        // Soft unblurred halo replaces 25 per-frame MaskFilter.blur passes.
+        halo.color = color.withValues(alpha: alpha * 0.16);
+        canvas.drawCircle(position, grainRadius * 2.4, halo);
       }
       particle.color = color.withValues(alpha: alpha);
       canvas.drawCircle(position, grainRadius, particle);
     }
   }
-
-  static Offset _flowPosition(
-    _ParticleSeed seed, {
-    required Offset center,
-    required double radius,
-    required double time,
-    required double stage,
-  }) {
-    final double cycle = _fallCycle(seed, time);
-    final double gravity = math.pow(cycle, 1.8 + seed.speed * 0.4).toDouble();
-    final double distance =
-        radius *
-        (0.2 + seed.radial * 0.8) *
-        (1 - gravity * (0.9 + stage * 0.06));
-    final double angle =
-        seed.angle +
-        (1 - distance / radius) * (2.6 + stage * 0.35) +
-        seed.drift * 0.14 * math.sin(cycle * math.pi);
-    final double depth = _depthFor(seed);
-    final double perspective = 0.78 + depth * 0.26;
-    final double x = math.cos(angle) * distance * perspective;
-    final double y = math.sin(angle) * distance * (0.7 + depth * 0.2);
-    // A slight tilt and depth separation give the field volume without a
-    // literal ring or a hard silhouette. All motion is periodic at loop wrap.
-    return center +
-        Offset(
-          x + y * 0.16,
-          y - x * 0.12 + seed.depth * radius * 0.08 * (1 - gravity),
-        );
-  }
-
-  static double _fallCycle(_ParticleSeed seed, double time) {
-    final int fallsPerLoop = seed.speed > 0.68 ? 2 : 1;
-    return (seed.phase + (time / _tau) * fallsPerLoop) % 1;
-  }
-
-  static double _depthFor(_ParticleSeed seed) => (seed.depth + 1) * 0.5;
 
   static Offset _successPosition(
     Offset roaming,

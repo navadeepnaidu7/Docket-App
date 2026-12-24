@@ -244,9 +244,15 @@ class _IdAttachmentSheetState extends ConsumerState<_IdAttachmentSheet> {
 
     if (confirmed != true) return;
     try {
-      await ref.read(idListProvider.notifier).removeAttachment(widget.documentId, attachment.id);
+      await ref
+          .read(idListProvider.notifier)
+          .removeAttachment(widget.documentId, attachment.id);
     } catch (_) {
-      if (mounted) _showRejection('The copy was kept because the change could not be saved.');
+      if (mounted) {
+        _showRejection(
+          'The copy was kept because the change could not be saved.',
+        );
+      }
     }
   }
 
@@ -254,19 +260,22 @@ class _IdAttachmentSheetState extends ConsumerState<_IdAttachmentSheet> {
   Widget build(BuildContext context) {
     // Watching the list keeps the tray honest: an add or remove rewrites the
     // record, and the tray redraws from it rather than from local state.
-    final List<IdDocument> documents = ref.watch(idListProvider);
-    final int index = documents.indexWhere((d) => d.id == widget.documentId);
+    ref.watch(attachmentPreviewSessionProvider(widget.documentId));
+    final document = ref.watch(
+      idListProvider.select(
+        (docs) => docs.where((d) => d.id == widget.documentId).firstOrNull,
+      ),
+    );
 
     // The document can vanish underneath this sheet (a restore, a sync, the
     // remove action itself). Close rather than render a stale card.
-    if (index == -1) {
+    if (document == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) Navigator.of(context).maybePop();
       });
       return const SizedBox.shrink();
     }
 
-    final IdDocument document = documents[index];
     final List<IdAttachment> attachments = document.attachments;
 
     final bool canAddMore =

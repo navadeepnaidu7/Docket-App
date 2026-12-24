@@ -46,23 +46,25 @@ class NfcFailure {
       case 'BAC_FAILED':
         return NfcFailure(
           code: code,
-          title: 'The chip did not unlock',
+          title: 'The Chip Did Not Unlock',
           body: attempt > 1
               ? 'That almost always means one of the three details is slightly '
-                  'off. Some passports also need the number padded to nine '
-                  'characters — we will try that too.'
+                    'off. Some passports also need the number padded to nine '
+                    'characters — we will try that too.'
               : 'That almost always means one of the three details is slightly '
-                  'off. Check them against the photo page.',
+                    'off. Check them against the photo page.',
           primary: NfcRecovery.fixDetails,
-          secondary:
-              attempt > 1 ? NfcRecovery.continueWithout : NfcRecovery.retry,
+          secondary: attempt > 1
+              ? NfcRecovery.continueWithout
+              : NfcRecovery.retry,
         );
 
       case 'INVALID_ARGS':
         return const NfcFailure(
           code: 'INVALID_ARGS',
-          title: 'Some details are missing',
-          body: 'The chip needs the passport number, date of birth and expiry '
+          title: 'Some Details Are Missing',
+          body:
+              'The chip needs the passport number, date of birth and expiry '
               'date before it will unlock.',
           primary: NfcRecovery.fixDetails,
         );
@@ -70,7 +72,7 @@ class NfcFailure {
       case 'ISO_DEP_NOT_SUPPORTED':
         return const NfcFailure(
           code: 'ISO_DEP_NOT_SUPPORTED',
-          title: 'This chip cannot be read',
+          title: 'This Chip Cannot Be Read',
           body: 'Your phone made contact, but this is not an e-passport chip.',
           primary: NfcRecovery.continueWithout,
           secondary: NfcRecovery.retry,
@@ -80,7 +82,7 @@ class NfcFailure {
       case 'UNAVAILABLE':
         return NfcFailure(
           code: code,
-          title: 'NFC is switched off',
+          title: 'NFC Is Switched Off',
           body: 'Turn on NFC in system settings, then come back and try again.',
           primary: NfcRecovery.openSettings,
           secondary: NfcRecovery.continueWithout,
@@ -89,7 +91,7 @@ class NfcFailure {
       case 'BUSY':
         return const NfcFailure(
           code: 'BUSY',
-          title: 'Another scan is running',
+          title: 'Another Scan Is Running',
           body: 'Wait a moment for the previous read to finish.',
           primary: NfcRecovery.retry,
         );
@@ -106,8 +108,9 @@ class NfcFailure {
       default:
         return NfcFailure(
           code: code,
-          title: 'The read was interrupted',
-          body: 'Hold the phone still against the passport cover for a few '
+          title: 'The Read Was Interrupted',
+          body:
+              'Hold the phone still against the passport cover for a few '
               'seconds without moving it.',
           primary: NfcRecovery.retry,
           secondary: NfcRecovery.continueWithout,

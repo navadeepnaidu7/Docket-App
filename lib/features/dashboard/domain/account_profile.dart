@@ -39,21 +39,19 @@ class AccountProfile {
     bool clearCity = false,
   }) {
     return AccountProfile(
-      dateOfBirth:
-          clearDateOfBirth ? '' : (dateOfBirth ?? this.dateOfBirth),
+      dateOfBirth: clearDateOfBirth ? '' : (dateOfBirth ?? this.dateOfBirth),
       phone: clearPhone ? '' : (phone ?? this.phone),
-      nationality:
-          clearNationality ? '' : (nationality ?? this.nationality),
+      nationality: clearNationality ? '' : (nationality ?? this.nationality),
       city: clearCity ? '' : (city ?? this.city),
     );
   }
 
   Map<String, dynamic> toMap() => <String, dynamic>{
-        'dateOfBirth': dateOfBirth,
-        'phone': phone,
-        'nationality': nationality,
-        'city': city,
-      };
+    'dateOfBirth': dateOfBirth,
+    'phone': phone,
+    'nationality': nationality,
+    'city': city,
+  };
 
   factory AccountProfile.fromMap(Map<String, dynamic> map) {
     return AccountProfile(

@@ -27,41 +27,43 @@ class NavBarSvgIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final double filledOpacity = progress.clamp(0.0, 1.0);
-    final double renderScale = MediaQuery.devicePixelRatioOf(context).clamp(2.5, 4.0);
+    final double renderScale = MediaQuery.devicePixelRatioOf(
+      context,
+    ).clamp(2.5, 4.0);
 
     return Transform.translate(
       offset: Offset(offsetX, 0),
       child: SizedBox(
-      width: width,
-      height: height,
-      child: Stack(
-        alignment: Alignment.center,
-        fit: StackFit.expand,
-        children: [
-          if (filledOpacity < 1)
-            Opacity(
-              opacity: 1 - filledOpacity,
-              child: _CrispNavSvg(
-                asset: unfilledAsset,
-                color: inactiveColor,
-                width: width,
-                height: height,
-                renderScale: renderScale,
+        width: width,
+        height: height,
+        child: Stack(
+          alignment: Alignment.center,
+          fit: StackFit.expand,
+          children: [
+            if (filledOpacity < 1)
+              Opacity(
+                opacity: 1 - filledOpacity,
+                child: _CrispNavSvg(
+                  asset: unfilledAsset,
+                  color: inactiveColor,
+                  width: width,
+                  height: height,
+                  renderScale: renderScale,
+                ),
               ),
-            ),
-          if (filledOpacity > 0)
-            Opacity(
-              opacity: filledOpacity,
-              child: _CrispNavSvg(
-                asset: filledAsset,
-                color: activeColor,
-                width: width,
-                height: height,
-                renderScale: renderScale,
+            if (filledOpacity > 0)
+              Opacity(
+                opacity: filledOpacity,
+                child: _CrispNavSvg(
+                  asset: filledAsset,
+                  color: activeColor,
+                  width: width,
+                  height: height,
+                  renderScale: renderScale,
+                ),
               ),
-            ),
-        ],
-      ),
+          ],
+        ),
       ),
     );
   }

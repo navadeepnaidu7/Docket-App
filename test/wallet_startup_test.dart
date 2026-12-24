@@ -1,6 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:docket/core/wallet/wallet_startup.dart';
+import 'package:docket/core/wallet/wallet_filter.dart';
+import 'package:docket/core/wallet/wallet_items.dart';
+import 'package:docket/features/cards/application/payment_card_stack_provider.dart';
+import 'package:docket/features/dashboard/application/wallet_filter_provider.dart';
+import 'package:docket/features/dashboard/application/wallet_items_provider.dart';
 import 'package:docket/features/passport/application/passport_list_provider.dart';
 import 'package:docket/features/passport/domain/passport_profile.dart';
 import 'package:docket/features/dashboard/application/wallet_order_provider.dart';
@@ -77,6 +82,69 @@ void main() {
       ]) {
         expect(reads.where((value) => value == key), hasLength(1));
       }
+    },
+  );
+
+  test(
+    'startup shares the filtered wallet and invalidates only changed inputs',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'experimental_wallet_filter_enabled': true,
+        'wallet_filter_category': 'card',
+        paymentCardStackPreferenceKey: true,
+      });
+      final records = {
+        'saved_payment_cards': [
+          PaymentCard(id: 'first').toJson(),
+          PaymentCard(id: 'second').toJson(),
+        ],
+        'saved_passports': [
+          PassportProfile.empty().copyWith(id: 'book').toJson(),
+        ],
+        'wallet_items_order': ['book', 'second', 'second', 'missing'],
+      };
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(storage, (call) async {
+            if (call.method != 'read') return null;
+            final list = records[(call.arguments as Map)['key']];
+            return list == null ? null : jsonEncode(list);
+          });
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      late List<Object> warmed;
+      await prepareWalletStartup(
+        container,
+        warm: (items) async => warmed = items,
+      );
+      final ordered = container.read(orderedWalletProvider);
+      final view = container.read(walletViewProvider);
+      expect(ordered.repair, ['book', 'second', 'first']);
+      expect(warmed.map(walletItemId), ['second', 'first']);
+      expect((view.pages.single as PaymentCardStackGroup).cards, warmed);
+      expect(container.read(walletViewProvider).pages, same(view.pages));
+      await container
+          .read(walletFilterCategoryProvider.notifier)
+          .select(WalletFilterCategory.passport);
+      expect(container.read(walletViewProvider).pages.map(walletItemId), [
+        'book',
+      ]);
+      expect(container.read(orderedWalletProvider).items, same(ordered.items));
+      await container
+          .read(walletFilterCategoryProvider.notifier)
+          .select(WalletFilterCategory.pan);
+      expect(container.read(walletViewProvider).resetFilter, isTrue);
+      expect(container.read(walletViewProvider).filtered, same(ordered.items));
+      await container.read(walletOrderProvider.notifier).saveOrder([
+        'first',
+        'book',
+        'second',
+      ]);
+      expect(container.read(orderedWalletProvider).repair, isNull);
+      expect(container.read(walletViewProvider).filtered.map(walletItemId), [
+        'first',
+        'book',
+        'second',
+      ]);
     },
   );
 

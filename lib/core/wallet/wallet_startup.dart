@@ -12,6 +12,7 @@ import '../../features/cards/domain/card_surface.dart';
 import '../../features/cards/presentation/network_mark.dart';
 import '../../features/dashboard/application/wallet_order_provider.dart';
 import '../../features/dashboard/application/wallet_filter_provider.dart';
+import '../../features/dashboard/application/wallet_items_provider.dart';
 import '../../features/dashboard/presentation/wallet_passport_card.dart';
 import '../../features/ids/application/id_list_provider.dart';
 import '../../features/ids/domain/id_document.dart';
@@ -20,8 +21,6 @@ import '../../features/passport/domain/passport_profile.dart';
 import '../assets/app_assets.dart';
 import '../theme/app_theme.dart';
 import '../theme/theme_provider.dart';
-import 'wallet_items.dart';
-import 'wallet_filter.dart';
 import '../../shared/widgets/safe_base64_image.dart';
 
 /// Runs before runApp, in the same container the UI will use. No second read,
@@ -40,18 +39,7 @@ Future<void> prepareWalletStartup(
     container.read(cardListProvider.notifier).loaded,
     container.read(walletOrderProvider.notifier).loadOrder(),
   ]);
-  var items = sortWalletItems(
-    passports: container.read(passportListProvider),
-    idDocs: container.read(idListProvider),
-    cards: container.read(cardListProvider),
-    order: container.read(walletOrderProvider),
-  );
-  if (container.read(walletFilterEnabledProvider)) {
-    final category = container.read(walletFilterCategoryProvider);
-    if (walletFilterOptionsFor(items).contains(category)) {
-      items = filterWalletItems(items: items, category: category);
-    }
-  }
+  final items = container.read(walletViewProvider).filtered;
   final initial = items.take(2).toList();
   if (items.firstOrNull is PaymentCard &&
       container.read(paymentCardStackProvider)) {

@@ -119,6 +119,7 @@ flutter:
     - assets/shaders/docket_sky.frag
     - assets/shaders/document_scan_beam.frag
     - assets/shaders/portal_morph_transition.frag
+    - assets/shaders/card_bloom_veil.frag
 
   # The following line ensures that the Material Icons font is
   # included with your application, so that you can use the icons in

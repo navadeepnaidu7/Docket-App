@@ -198,26 +198,27 @@ class _WalletPassportCardState extends State<WalletPassportCard>
           height: card.height,
           width: card.width,
           child: CardTouchLayer(
-        tiltX: _tiltX,
-        tiltY: _tiltY,
-        backdropTilt: widget.backdropTilt,
-        onTap: _handleTap,
-        onDragStateChanged: (bool dragging) => _dragging = dragging,
-        onLongPress: widget.onLongPress == null
-            ? null
-            : () {
-                HapticService.longPress();
-                SoundService.longPress();
-                widget.onLongPress!();
-              },
-        child: AnimatedBuilder(
+            tiltX: _tiltX,
+            tiltY: _tiltY,
+            backdropTilt: widget.backdropTilt,
+            onTap: _handleTap,
+            onDragStateChanged: (bool dragging) => _dragging = dragging,
+            onLongPress: widget.onLongPress == null
+                ? null
+                : () {
+                    HapticService.longPress();
+                    SoundService.longPress();
+                    widget.onLongPress!();
+                  },
+            child: AnimatedBuilder(
               animation: _flipAnim,
               builder: (context, _) {
                 final double angle = _flipAnim.value * math.pi;
                 final bool isBack = angle > math.pi / 2;
 
                 // Add a smooth scale-down effect at the middle of the flip (angle = pi/2)
-                final double scale = 1.0 - 0.08 * math.sin(_flipAnim.value * math.pi);
+                final double scale =
+                    1.0 - 0.08 * math.sin(_flipAnim.value * math.pi);
 
                 return Transform(
                   alignment: Alignment.center,
@@ -322,20 +323,20 @@ abstract final class _PassportCover {
   static const double radius = 40;
 
   static TextStyle hindi(double size) => GoogleFonts.notoSansDevanagari(
-        color: gold,
-        fontSize: size,
-        fontWeight: FontWeight.w700,
-        height: 1.05,
-        letterSpacing: 0.2,
-      );
+    color: gold,
+    fontSize: size,
+    fontWeight: FontWeight.w700,
+    height: 1.05,
+    letterSpacing: 0.2,
+  );
 
   static TextStyle latin(double size) => GoogleFonts.inter(
-        color: gold,
-        fontSize: size,
-        fontWeight: FontWeight.w700,
-        letterSpacing: 0.8,
-        height: 1.05,
-      );
+    color: gold,
+    fontSize: size,
+    fontWeight: FontWeight.w700,
+    letterSpacing: 0.8,
+    height: 1.05,
+  );
 
   static void warmUp() {
     hindi(28);
@@ -487,7 +488,8 @@ class _CardBack extends StatelessWidget {
         final char = str[i];
         if (char == '<') {
           val = 0;
-        } else if (char.codeUnitAt(0) >= '0'.codeUnitAt(0) && char.codeUnitAt(0) <= '9'.codeUnitAt(0)) {
+        } else if (char.codeUnitAt(0) >= '0'.codeUnitAt(0) &&
+            char.codeUnitAt(0) <= '9'.codeUnitAt(0)) {
           val = int.parse(char);
         } else {
           val = char.codeUnitAt(0) - 'A'.codeUnitAt(0) + 10;
@@ -513,10 +515,12 @@ class _CardBack extends StatelessWidget {
     nameField = nameField.padRight(39, '<').substring(0, 39);
     final line1 = 'P<$country$nameField';
 
-    final passNo =
-        profile.passportNumber.padRight(9, '<').substring(0, 9).toUpperCase();
+    final passNo = profile.passportNumber
+        .padRight(9, '<')
+        .substring(0, 9)
+        .toUpperCase();
     final passCheck = calcCheckDigit(passNo);
-    
+
     String formatYYMMDD(String date) {
       if (date.isEmpty) return '<<<<<<';
       try {
@@ -524,7 +528,20 @@ class _CardBack extends StatelessWidget {
         final parts = date.split(' ');
         if (parts.length == 3) {
           final d = parts[0].padLeft(2, '0');
-          const months = {'JAN':'01','FEB':'02','MAR':'03','APR':'04','MAY':'05','JUN':'06','JUL':'07','AUG':'08','SEP':'09','OCT':'10','NOV':'11','DEC':'12'};
+          const months = {
+            'JAN': '01',
+            'FEB': '02',
+            'MAR': '03',
+            'APR': '04',
+            'MAY': '05',
+            'JUN': '06',
+            'JUL': '07',
+            'AUG': '08',
+            'SEP': '09',
+            'OCT': '10',
+            'NOV': '11',
+            'DEC': '12',
+          };
           final m = months[parts[1].toUpperCase().substring(0, 3)] ?? '01';
           final y = parts[2].substring(parts[2].length - 2);
           return '$y$m$d';
@@ -532,23 +549,27 @@ class _CardBack extends StatelessWidget {
       } catch (_) {}
       return '000000';
     }
-    
+
     final dob = formatYYMMDD(profile.dateOfBirth);
     final dobCheck = calcCheckDigit(dob);
-    
-    final sex = profile.gender.toUpperCase().startsWith('F') ? 'F' : (profile.gender.toUpperCase().startsWith('M') ? 'M' : '<');
-    
+
+    final sex = profile.gender.toUpperCase().startsWith('F')
+        ? 'F'
+        : (profile.gender.toUpperCase().startsWith('M') ? 'M' : '<');
+
     final exp = formatYYMMDD(profile.expiryDate);
     final expCheck = calcCheckDigit(exp);
-    
+
     final personalNo = '<<<<<<<<<<<<<<';
     final personalCheck = calcCheckDigit(personalNo);
-    
-    final composite = '$passNo$passCheck$dob$dobCheck$exp$expCheck$personalNo$personalCheck';
+
+    final composite =
+        '$passNo$passCheck$dob$dobCheck$exp$expCheck$personalNo$personalCheck';
     final compositeCheck = calcCheckDigit(composite);
-    
-    final line2 = '$passNo$passCheck$country$dob$dobCheck$sex$exp$expCheck$personalNo$personalCheck$compositeCheck';
-    
+
+    final line2 =
+        '$passNo$passCheck$country$dob$dobCheck$sex$exp$expCheck$personalNo$personalCheck$compositeCheck';
+
     return '$line1\n$line2';
   }
 
@@ -558,13 +579,17 @@ class _CardBack extends StatelessWidget {
     // it. Missing reads as missing — never a sample stranger.
     String orAbsent(String v) => v.trim().isEmpty ? _absent : v.trim();
 
-    final ({String surname, String given}) names = _splitHolderName(profile.name);
+    final ({String surname, String given}) names = _splitHolderName(
+      profile.name,
+    );
     final String dob = _formatPageDate(profile.dateOfBirth);
     final String expiry = _formatPageDate(profile.expiryDate);
     final String issueDate = _formatPageDate(profile.issueDate);
     final String sex = _formatSex(profile.gender);
     final String placeOfBirth = orAbsent(profile.placeOfBirth.toUpperCase());
-    final String placeOfIssue = orAbsent(profile.issuingAuthority.toUpperCase());
+    final String placeOfIssue = orAbsent(
+      profile.issuingAuthority.toUpperCase(),
+    );
     final String passNum = orAbsent(profile.passportNumber.toUpperCase());
     final String nationality = _formatNationality(profile.nationality);
     final String code = _formatIssuingCode(profile.nationality);
@@ -678,17 +703,11 @@ class _CardBack extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
                       const Expanded(
-                        child: _PageField(
-                          label: 'Type',
-                          value: 'P',
-                        ),
+                        child: _PageField(label: 'Type', value: 'P'),
                       ),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: _PageField(
-                          label: 'Code',
-                          value: code,
-                        ),
+                        child: _PageField(label: 'Code', value: code),
                       ),
                       const SizedBox(width: 8),
                       Expanded(
@@ -720,10 +739,7 @@ class _CardBack extends StatelessWidget {
                       Expanded(
                         child: Column(
                           children: <Widget>[
-                            _PageField(
-                              label: 'Surname',
-                              value: names.surname,
-                            ),
+                            _PageField(label: 'Surname', value: names.surname),
                             const SizedBox(height: 12),
                             _PageField(
                               label: 'Given Names',
@@ -741,10 +757,7 @@ class _CardBack extends StatelessWidget {
                                 ),
                                 const SizedBox(width: 10),
                                 Expanded(
-                                  child: _PageField(
-                                    label: 'Sex',
-                                    value: sex,
-                                  ),
+                                  child: _PageField(label: 'Sex', value: sex),
                                 ),
                               ],
                             ),
@@ -783,7 +796,10 @@ class _CardBack extends StatelessWidget {
                   ),
                 ),
                 const Spacer(),
-                if (mrz.isNotEmpty) _PageMrz(mrz: mrz) else const SizedBox(height: 18),
+                if (mrz.isNotEmpty)
+                  _PageMrz(mrz: mrz)
+                else
+                  const SizedBox(height: 18),
               ],
             ),
           ],
@@ -805,12 +821,12 @@ abstract final class _PassportPage {
   static const double radius = 40;
 
   static TextStyle labelStyle() => GoogleFonts.inter(
-        color: label,
-        fontSize: 10.5,
-        fontWeight: FontWeight.w600,
-        letterSpacing: 0.4,
-        height: 1.15,
-      );
+    color: label,
+    fontSize: 10.5,
+    fontWeight: FontWeight.w600,
+    letterSpacing: 0.4,
+    height: 1.15,
+  );
 
   static TextStyle value({bool mono = false}) {
     if (mono) {
@@ -1032,10 +1048,7 @@ class _EPassportSymbolPainter extends CustomPainter {
     final double gap = size.height - barH * 2;
     const Radius barRadius = Radius.circular(1.2);
     canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(0, 0, size.width, barH),
-        barRadius,
-      ),
+      RRect.fromRectAndRadius(Rect.fromLTWH(0, 0, size.width, barH), barRadius),
       foil,
     );
     canvas.drawRRect(
@@ -1075,5 +1088,3 @@ class _SecurityLinePainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
-
-

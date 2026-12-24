@@ -44,8 +44,9 @@ class _WalletFilterControlsState extends ConsumerState<WalletFilterControls> {
   Widget build(BuildContext context) {
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
     final Color ink = isDark ? Colors.white : const Color(0xFF1C1C1E);
-    final Color muted =
-        isDark ? const Color(0xFF8E8E93) : const Color(0xFF64748B);
+    final Color muted = isDark
+        ? const Color(0xFF8E8E93)
+        : const Color(0xFF64748B);
     final Color fill = isDark
         ? Colors.black.withValues(alpha: 0.50)
         : Colors.white.withValues(alpha: 0.92);
@@ -130,11 +131,7 @@ class _WalletFilterControlsState extends ConsumerState<WalletFilterControls> {
                     ),
                   ),
                   if (_isOpen) ...[
-                    Divider(
-                      height: 1,
-                      thickness: 0.5,
-                      color: border,
-                    ),
+                    Divider(height: 1, thickness: 0.5, color: border),
                     for (final WalletFilterCategory category in widget.options)
                       InkWell(
                         onTap: () => _select(category),
@@ -154,8 +151,7 @@ class _WalletFilterControlsState extends ConsumerState<WalletFilterControls> {
                                     fontWeight: active == category
                                         ? FontWeight.w700
                                         : FontWeight.w500,
-                                    color:
-                                        active == category ? ink : muted,
+                                    color: active == category ? ink : muted,
                                   ),
                                 ),
                               ),
@@ -177,10 +173,7 @@ class _WalletFilterControlsState extends ConsumerState<WalletFilterControls> {
         ),
         if (hasActiveChip) ...[
           const SizedBox(width: 8),
-          _ActiveFilterChip(
-            label: active.label,
-            onClear: _clearActive,
-          ),
+          _ActiveFilterChip(label: active.label, onClear: _clearActive),
         ],
       ],
     );
@@ -188,10 +181,7 @@ class _WalletFilterControlsState extends ConsumerState<WalletFilterControls> {
 }
 
 class _ActiveFilterChip extends StatelessWidget {
-  const _ActiveFilterChip({
-    required this.label,
-    required this.onClear,
-  });
+  const _ActiveFilterChip({required this.label, required this.onClear});
 
   final String label;
   final VoidCallback onClear;

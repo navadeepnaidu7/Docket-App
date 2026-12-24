@@ -56,8 +56,11 @@ class IdCardFullImageViewer extends StatelessWidget {
                       color: Colors.black54,
                       shape: BoxShape.circle,
                     ),
-                    child: const Icon(Icons.close_rounded,
-                        color: Colors.white, size: 20),
+                    child: const Icon(
+                      Icons.close_rounded,
+                      color: Colors.white,
+                      size: 20,
+                    ),
                   ),
                 ),
               ),
@@ -81,17 +84,23 @@ class IdCardEmblemPng extends StatelessWidget {
 
   String get _asset {
     switch (size) {
-      case IdCardEmblemSize.watermark: return AppAssets.passportEmblemWatermark;
-      case IdCardEmblemSize.header:    return AppAssets.passportEmblemHeader;
-      case IdCardEmblemSize.hologram:  return AppAssets.passportEmblemHologram;
+      case IdCardEmblemSize.watermark:
+        return AppAssets.passportEmblemWatermark;
+      case IdCardEmblemSize.header:
+        return AppAssets.passportEmblemHeader;
+      case IdCardEmblemSize.hologram:
+        return AppAssets.passportEmblemHologram;
     }
   }
 
   double get _height {
     switch (size) {
-      case IdCardEmblemSize.watermark: return 120;
-      case IdCardEmblemSize.header:    return 34;
-      case IdCardEmblemSize.hologram:  return 28;
+      case IdCardEmblemSize.watermark:
+        return 120;
+      case IdCardEmblemSize.header:
+        return 34;
+      case IdCardEmblemSize.hologram:
+        return 28;
     }
   }
 
@@ -360,7 +369,8 @@ void showIdCardFullImage(BuildContext context, String base64Image) {
     PageRouteBuilder<void>(
       opaque: false,
       barrierColor: Colors.black87,
-      pageBuilder: (ctx, a1, a2) => IdCardFullImageViewer(base64Image: base64Image),
+      pageBuilder: (ctx, a1, a2) =>
+          IdCardFullImageViewer(base64Image: base64Image),
       transitionsBuilder: (ctx, anim, a2, child) =>
           FadeTransition(opacity: anim, child: child),
       transitionDuration: const Duration(milliseconds: 220),

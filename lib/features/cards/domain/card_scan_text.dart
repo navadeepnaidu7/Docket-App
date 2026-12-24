@@ -129,10 +129,18 @@ String _bestNumber(String text) {
 /// and its prefix names a network at that length: a random pairing of an
 /// expiry and a phone number passes Luhn one time in ten, both checks
 /// together far less often.
+final RegExp _digitRunsRe = RegExp(r'\d+');
+final RegExp _lineBreakRe = RegExp(r'[\r\n]+');
+final RegExp _anyDigitRe = RegExp(r'\d');
+final RegExp _nameShapeRe = RegExp(r"^[A-Za-z][A-Za-z .'-]+$");
+final RegExp _wsRe = RegExp(r'\s+');
+final RegExp _wsOrDashRe = RegExp(r'[\s-]');
+
 List<String> _numbersAcrossRuns(String text) {
-  final List<String> runs = RegExp(
-    r'\d+',
-  ).allMatches(text).map((Match match) => match.group(0)!).toList();
+  final List<String> runs = _digitRunsRe
+      .allMatches(text)
+      .map((Match match) => match.group(0)!)
+      .toList();
   final List<String> found = <String>[];
   for (var i = 0; i < runs.length; i++) {
     if (runs[i].length < 3) continue;
@@ -157,13 +165,13 @@ String? _nameFrom(String text, String number) {
       : text.replaceAll(number, ' ');
   String? best;
   var bestScore = 0;
-  for (final String rawLine in withoutNumber.split(RegExp(r'[\r\n]+'))) {
+  for (final String rawLine in withoutNumber.split(_lineBreakRe)) {
     final String line = rawLine.trim();
     if (line.length < 5 || line.length > 40) continue;
-    if (RegExp(r'\d').hasMatch(line)) continue;
-    if (!RegExp(r"^[A-Za-z][A-Za-z .'-]+$").hasMatch(line)) continue;
+    if (_anyDigitRe.hasMatch(line)) continue;
+    if (!_nameShapeRe.hasMatch(line)) continue;
     final List<String> words = line
-        .split(RegExp(r'\s+'))
+        .split(_wsRe)
         .where((String word) => word.isNotEmpty)
         .toList();
     if (words.length < 2 || words.length > 4) continue;
@@ -219,12 +227,13 @@ CardScanFields parseCardOcr(String raw, {DateTime? now}) {
     cvv = labeledMatch.group(1)!;
     labeled = true;
   } else if (number.isNotEmpty) {
-    final String stripped = text.replaceAll(RegExp(r'[\s-]'), '');
+    final String stripped = text.replaceAll(_wsOrDashRe, '');
     final String withoutNumber = stripped.replaceFirst(number, '');
-    for (final String line in text.split(RegExp(r'[\r\n]+'))) {
+    final int expectedCvvLen =
+        matchCardNetwork(number)?.securityCodeLength ?? 3;
+    for (final String line in text.split(_lineBreakRe)) {
       final String digits = cardDigits(line);
-      if (digits.length !=
-          (matchCardNetwork(number)?.securityCodeLength ?? 3)) {
+      if (digits.length != expectedCvvLen) {
         continue;
       }
       if (!withoutNumber.contains(digits)) continue;

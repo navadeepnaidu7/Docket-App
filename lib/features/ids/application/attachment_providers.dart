@@ -17,6 +17,14 @@ final attachmentStoreProvider = Provider<AttachmentStore>(
   (ref) => AttachmentStore(),
 );
 
+/// The tray and document route can overlap. Release their decrypted bytes
+/// only when the last preview for this document goes away.
+final attachmentPreviewSessionProvider = Provider.autoDispose
+    .family<void, String>((ref, id) {
+      final store = ref.watch(attachmentStoreProvider);
+      ref.onDispose(() => store.clearDocumentCache(id));
+    });
+
 /// Deletes attachment files that no record points at any more.
 ///
 /// A backstop for bytes stranded by a crash between writing a file and saving

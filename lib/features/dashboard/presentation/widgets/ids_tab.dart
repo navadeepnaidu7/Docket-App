@@ -31,6 +31,7 @@ class IdsTab extends ConsumerStatefulWidget {
     super.key,
     required this.items,
     required this.allItems,
+    this.filterOptions,
     required this.onDeletePassport,
     required this.onDeleteId,
     this.onDeleteCard,
@@ -45,6 +46,7 @@ class IdsTab extends ConsumerStatefulWidget {
 
   /// Full wallet list used to build filter chips.
   final List<Object> allItems;
+  final List<WalletFilterCategory>? filterOptions;
   final void Function(PassportProfile) onDeletePassport;
   final void Function(IdDocument) onDeleteId;
   final void Function(PaymentCard card)? onDeleteCard;
@@ -67,12 +69,19 @@ class _IdsTabState extends ConsumerState<IdsTab> {
   final ValueNotifier<bool> _scrolling = ValueNotifier<bool>(false);
   final ValueNotifier<String?> _stackRevealId = ValueNotifier<String?>(null);
   List<String> _lastVisibleIds = const [];
+  late Map<String, int> _itemIndices;
+
+  void _indexPages(List<String> ids) {
+    _lastVisibleIds = ids;
+    _itemIndices = {for (int i = 0; i < ids.length; i++) ids[i]: i};
+  }
+
   @override
   void initState() {
     super.initState();
     _pageCtrl = PageController();
     _pageCtrl.addListener(_onScroll);
-    _lastVisibleIds = _idsFor(widget.items);
+    _indexPages(_idsFor(widget.items));
     widget.revealItemId?.addListener(_scheduleRevealJump);
     // Switching back from Manage remounts this widget, so the request that was
     // set before the mode flip arrives here as initial state, not as an event.
@@ -87,6 +96,7 @@ class _IdsTabState extends ConsumerState<IdsTab> {
       widget.revealItemId?.addListener(_scheduleRevealJump);
     }
 
+    if (identical(oldWidget.items, widget.items)) return;
     final List<String> nextIds = _idsFor(widget.items);
     if (!_listEquals(_lastVisibleIds, nextIds)) {
       final int previousIndex =
@@ -114,7 +124,7 @@ class _IdsTabState extends ConsumerState<IdsTab> {
           : retainedIndex >= 0
           ? retainedIndex
           : previousIndex.clamp(0, nextIds.length - 1);
-      _lastVisibleIds = nextIds;
+      _indexPages(nextIds);
       // A pending reveal outranks the reset. Revealing clears the wallet
       // filter, which changes the visible ids in the same frame — so without
       // this the reset-to-first would fire after the reveal and quietly undo
@@ -207,18 +217,13 @@ class _IdsTabState extends ConsumerState<IdsTab> {
   Widget build(BuildContext context) {
     final double fabClearance = WalletLayout.fabClearance(context);
     final items = widget.items;
-    final Map<String, int> itemIndices = {
-      for (int index = 0; index < items.length; index++)
-        walletItemId(items[index]): index,
-    };
     final bool shineEnabled = ref.watch(cardShineBorderProvider);
     final bool filterEnabled = ref.watch(walletFilterEnabledProvider);
     final WalletFilterCategory filterCategory = ref.watch(
       walletFilterCategoryProvider,
     );
-    final List<WalletFilterCategory> filterOptions = walletFilterOptionsFor(
-      widget.allItems,
-    );
+    final filterOptions =
+        widget.filterOptions ?? walletFilterOptionsFor(widget.allItems);
     final bool isWalletLoading = ref.watch(walletLoadingProvider);
     if (isWalletLoading) {
       return Center(
@@ -272,7 +277,7 @@ class _IdsTabState extends ConsumerState<IdsTab> {
                       controller: _pageCtrl,
                       onPageChanged: (index) => _activePage.value = index,
                       findChildIndexCallback: (key) => key is ValueKey<String>
-                          ? itemIndices[key.value]
+                          ? _itemIndices[key.value]
                           : null,
                       scrollDirection: Axis.vertical,
                       physics: const BouncingScrollPhysics(

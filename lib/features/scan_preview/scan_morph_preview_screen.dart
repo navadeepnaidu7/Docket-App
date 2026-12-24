@@ -10,9 +10,24 @@ import '../../shared/widgets/scan_morph/scan_morph_stage.dart';
 import 'scan_preview_documents.dart';
 
 enum _PacingMode {
-  cinematic('Cinematic', Duration(milliseconds: 1650), Duration(milliseconds: 960), false),
-  snappy('Snappy', Duration(milliseconds: 1150), Duration(milliseconds: 720), false),
-  asyncServer('Async 3s', Duration(milliseconds: 1650), Duration(milliseconds: 960), true);
+  cinematic(
+    'Cinematic',
+    Duration(milliseconds: 1650),
+    Duration(milliseconds: 960),
+    false,
+  ),
+  snappy(
+    'Snappy',
+    Duration(milliseconds: 1150),
+    Duration(milliseconds: 720),
+    false,
+  ),
+  asyncServer(
+    'Async 3s',
+    Duration(milliseconds: 1650),
+    Duration(milliseconds: 960),
+    true,
+  );
 
   const _PacingMode(this.label, this.scan, this.morph, this.asyncWait);
 
@@ -240,7 +255,8 @@ class _ScanMorphPreviewScreenState extends State<ScanMorphPreviewScreen> {
                     Navigator.of(ctx).pop();
                     unawaited(_pickRealPhoto(ImageSource.camera));
                   },
-                  onToggleSlowMo: (v) => sync(() => setState(() => _slowMo = v)),
+                  onToggleSlowMo: (v) =>
+                      sync(() => setState(() => _slowMo = v)),
                   onScrub: (v) => sync(() => _updateScrub(v)),
                   onReplay: () {
                     Navigator.of(ctx).pop();
@@ -267,10 +283,7 @@ class _ScanMorphPreviewScreenState extends State<ScanMorphPreviewScreen> {
     final Widget stage = _buildStage(showMobileLabButton: !wideStudio);
 
     if (!wideStudio) {
-      return Scaffold(
-        backgroundColor: Colors.black,
-        body: stage,
-      );
+      return Scaffold(backgroundColor: Colors.black, body: stage);
     }
 
     // Desktop / tablet layout: sleek phone-proportioned preview alongside live lab controls.
@@ -396,9 +409,7 @@ class _ScanMorphPreviewScreenState extends State<ScanMorphPreviewScreen> {
         decoration: BoxDecoration(
           color: Colors.white.withValues(alpha: 0.12),
           borderRadius: BorderRadius.circular(AppTheme.radiusPill),
-          border: Border.all(
-            color: Colors.white.withValues(alpha: 0.14),
-          ),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
         ),
         child: Text(
           'Photo',
@@ -431,8 +442,8 @@ class _ScanMorphPreviewScreenState extends State<ScanMorphPreviewScreen> {
           morphDuration: _pacing.morph,
           timeScale: _slowMo ? 0.35 : 1.0,
           waitForExternalReady: _pacing.asyncWait,
-          autoCaptureDelay: widget.autoStart &&
-                  _scenario != ScanPreviewScenario.realPhoto
+          autoCaptureDelay:
+              widget.autoStart && _scenario != ScanPreviewScenario.realPhoto
               ? const Duration(milliseconds: 700)
               : null,
           viewfinderLeadingControl: photoPickButton,
@@ -462,7 +473,8 @@ class _ScanMorphPreviewScreenState extends State<ScanMorphPreviewScreen> {
           },
         ),
         // Discreet mobile Tune trigger while on viewfinder.
-        if (showMobileLabButton && _controller.phase == ScanMorphPhase.viewfinder)
+        if (showMobileLabButton &&
+            _controller.phase == ScanMorphPhase.viewfinder)
           Positioned(
             top: 0,
             right: 18,
@@ -649,10 +661,7 @@ class _ScanMorphPreviewScreenState extends State<ScanMorphPreviewScreen> {
               ),
             ),
             const Spacer(),
-            Switch.adaptive(
-              value: _slowMo,
-              onChanged: onToggleSlowMo,
-            ),
+            Switch.adaptive(value: _slowMo, onChanged: onToggleSlowMo),
           ],
         ),
         const SizedBox(height: 8),
@@ -822,9 +831,7 @@ class _LabChip extends StatelessWidget {
           color: active ? Colors.white : Colors.white.withValues(alpha: 0.08),
           borderRadius: BorderRadius.circular(999),
           border: Border.all(
-            color: active
-                ? Colors.white
-                : Colors.white.withValues(alpha: 0.12),
+            color: active ? Colors.white : Colors.white.withValues(alpha: 0.12),
           ),
         ),
         child: Text(
@@ -832,7 +839,9 @@ class _LabChip extends StatelessWidget {
           style: AppFonts.ui(
             fontSize: 13,
             fontWeight: FontWeight.w600,
-            color: active ? const Color(0xFF111113) : Colors.white.withValues(alpha: 0.86),
+            color: active
+                ? const Color(0xFF111113)
+                : Colors.white.withValues(alpha: 0.86),
           ),
         ),
       ),

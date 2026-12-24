@@ -83,11 +83,24 @@ class _AttachmentHeroPagerState extends State<AttachmentHeroPager> {
         itemBuilder: (context, index) {
           return AnimatedBuilder(
             animation: _pageController,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4.0),
+              child: BounceTap(
+                onTap: () => widget.onOpenRequested(index),
+                child: AttachmentPreview(
+                  attachment: widget.attachments[index],
+                  resolveBytes: widget.resolveBytes,
+                  fit: BoxFit.contain,
+                  borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+                ),
+              ),
+            ),
             builder: (context, child) {
               double pageOffset = index.toDouble();
               if (_pageController.position.haveDimensions) {
                 pageOffset =
-                    _pageController.page ?? _pageController.initialPage.toDouble();
+                    _pageController.page ??
+                    _pageController.initialPage.toDouble();
               } else {
                 pageOffset = widget.currentIndex.toDouble();
               }
@@ -98,21 +111,7 @@ class _AttachmentHeroPagerState extends State<AttachmentHeroPager> {
 
               return Transform.scale(
                 scale: scale,
-                child: Opacity(
-                  opacity: opacity,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4.0),
-                    child: BounceTap(
-                      onTap: () => widget.onOpenRequested(index),
-                      child: AttachmentPreview(
-                        attachment: widget.attachments[index],
-                        resolveBytes: widget.resolveBytes,
-                        fit: BoxFit.contain,
-                        borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-                      ),
-                    ),
-                  ),
-                ),
+                child: Opacity(opacity: opacity, child: child),
               );
             },
           );

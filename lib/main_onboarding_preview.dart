@@ -6,7 +6,7 @@ import 'features/onboarding/presentation/graphite/graphite_onboarding.dart';
 
 /// Standalone preview of the onboarding, with no wallet, storage or
 /// account behind it. Run with `flutter run -t lib/main_onboarding_preview.dart`.
-/// Finishing the flow replays it from the start.
+/// Google simulates success. Enter Docket replays the flow.
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   GoogleFonts.config.allowRuntimeFetching = false;
@@ -33,8 +33,8 @@ class _PreviewAppState extends State<_PreviewApp> {
       title: 'Docket onboarding',
       home: GraphiteOnboarding(
         key: ValueKey<int>(_run),
-        onSignIn: _replay,
-        onSkipSignIn: _replay,
+        onSignIn: () async => true,
+        onEnter: _replay,
       ),
     );
   }

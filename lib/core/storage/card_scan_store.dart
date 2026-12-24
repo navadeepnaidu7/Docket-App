@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
-import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart';
@@ -46,11 +45,14 @@ Future<Uint8List> _encryptCardScan(_EncryptParams params) async {
     params.cleartext,
     secretKey: SecretKey(params.keyBytes),
   );
-  final BytesBuilder builder = BytesBuilder(copy: false);
-  builder.add(box.nonce);
-  builder.add(box.cipherText);
-  builder.add(box.mac.bytes);
-  return builder.toBytes();
+  final out = Uint8List(
+    box.nonce.length + box.cipherText.length + box.mac.bytes.length,
+  );
+  out.setRange(0, box.nonce.length, box.nonce);
+  final int cipherStart = box.nonce.length;
+  out.setRange(cipherStart, cipherStart + box.cipherText.length, box.cipherText);
+  out.setRange(cipherStart + box.cipherText.length, out.length, box.mac.bytes);
+  return out;
 }
 
 Future<Uint8List> _decryptCardScan(_DecryptParams params) async {
@@ -59,15 +61,15 @@ Future<Uint8List> _decryptCardScan(_DecryptParams params) async {
     throw const FormatException('Card scan file is too short to decrypt.');
   }
   final SecretBox box = SecretBox(
-    raw.sublist(12, raw.length - 16),
-    nonce: raw.sublist(0, 12),
-    mac: Mac(raw.sublist(raw.length - 16)),
+    Uint8List.sublistView(raw, 12, raw.length - 16),
+    nonce: Uint8List.sublistView(raw, 0, 12),
+    mac: Mac(Uint8List.sublistView(raw, raw.length - 16)),
   );
   final List<int> clear = await AesGcm.with256bits().decrypt(
     box,
     secretKey: SecretKey(params.keyBytes),
   );
-  return Uint8List.fromList(clear);
+  return clear is Uint8List ? clear : Uint8List.fromList(clear);
 }
 
 /// Encrypted front and back photos for payment cards.

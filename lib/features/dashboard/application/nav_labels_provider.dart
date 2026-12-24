@@ -3,9 +3,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 const _kShowNavLabelsKey = 'show_nav_labels';
 
-final showNavLabelsProvider = StateNotifierProvider<ShowNavLabelsNotifier, bool>(
-  (ref) => ShowNavLabelsNotifier(),
-);
+final showNavLabelsProvider =
+    StateNotifierProvider<ShowNavLabelsNotifier, bool>(
+      (ref) => ShowNavLabelsNotifier(),
+    );
 
 class ShowNavLabelsNotifier extends StateNotifier<bool> {
   ShowNavLabelsNotifier() : super(true) {

@@ -10,7 +10,10 @@ void main() {
   // starting with '/', which misfiled every JPEG portrait as a file path.
   test('a base64 JPEG is recognised despite its leading slash', () {
     final String jpeg = base64Encode(<int>[
-      0xFF, 0xD8, 0xFF, 0xE0,
+      0xFF,
+      0xD8,
+      0xFF,
+      0xE0,
       ...List<int>.filled(300, 0x41),
     ]);
 
@@ -20,7 +23,10 @@ void main() {
 
   test('a base64 PNG is recognised', () {
     final String png = base64Encode(<int>[
-      0x89, 0x50, 0x4E, 0x47,
+      0x89,
+      0x50,
+      0x4E,
+      0x47,
       ...List<int>.filled(300, 0x42),
     ]);
 
@@ -41,7 +47,8 @@ void main() {
     });
 
     test('a long windows path', () {
-      final String p = '${r'C:\Users\someone\AppData\Local\Temp\cap'}'
+      final String p =
+          '${r'C:\Users\someone\AppData\Local\Temp\cap'}'
           '${'x' * 90}.png';
       expect(isBase64ImagePayload(p), isFalse);
     });

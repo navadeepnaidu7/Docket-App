@@ -104,9 +104,7 @@ void main() {
 
     test('consensus ignores a misread number however often it repeats', () {
       final CardScanConsensus votes = CardScanConsensus();
-      const CardScanFields misread = CardScanFields(
-        number: '4111111111111112',
-      );
+      const CardScanFields misread = CardScanFields(number: '4111111111111112');
       for (var i = 0; i < 6; i++) {
         votes.add(misread);
       }

@@ -7,16 +7,52 @@
 class FullPageExtractor {
   FullPageExtractor._();
 
+  static final RegExp _lineSplitRe = RegExp(r'[\n\r]+');
+  static final RegExp _dateOfIssueLabelRe = RegExp(
+    r'(date of issue|issued|délivré)',
+    caseSensitive: false,
+  );
+  static final RegExp _placeOfBirthLabelRe = RegExp(
+    r'(place of birth|lieu de naissance)',
+    caseSensitive: false,
+  );
+  static final RegExp _surnameLabelRe = RegExp(
+    r'^(surname|last\s*name|nom)',
+    caseSensitive: false,
+  );
+  static final RegExp _givenLabelRe = RegExp(
+    r'^(given\s*names?|first\s*names?|prénom)',
+    caseSensitive: false,
+  );
+  static final RegExp _colonOrSlashRe = RegExp(r'[:/]');
+  static final RegExp _anyLabelRe = RegExp(
+    r'^(surname|last\s*name|given|first\s*name|nationality|date|sex|place|country|issued|valid)',
+    caseSensitive: false,
+  );
+  static final RegExp _issuingCountryRe = RegExp(
+    r'(country\s*of\s*issue|issuing\s*(country|state|authority)|état\s*délivrant)[^\w]*([A-Z]{2,40})',
+    caseSensitive: false,
+  );
+  static final RegExp _numericDateRe = RegExp(
+    r'(\d{1,2})[/\-\.](\d{1,2})[/\-\.](\d{4})',
+  );
+  static final RegExp _textualDateRe = RegExp(
+    r'(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|'
+    r'January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{4})',
+    caseSensitive: false,
+  );
+  static final RegExp _labelValueRe = RegExp(r'[:\s]+([A-Za-z\s,]+)');
+
   /// Extracts what it can from the full OCR text of a passport data page.
   static FullPageData extract(String ocrText) {
     final text = ocrText;
-    final lines = text.split(RegExp(r'[\n\r]+')).map((l) => l.trim()).toList();
+    final lines = text.split(_lineSplitRe).map((l) => l.trim()).toList();
 
     return FullPageData(
       fullName: _extractName(lines),
       issuingCountry: _extractIssuingCountry(text),
-      dateOfIssue: _extractDateByLabel(text, RegExp(r'(date of issue|issued|délivré)', caseSensitive: false)),
-      placeOfBirth: _extractByLabel(text, RegExp(r'(place of birth|lieu de naissance)', caseSensitive: false)),
+      dateOfIssue: _extractDateByLabel(text, _dateOfIssueLabelRe),
+      placeOfBirth: _extractByLabel(text, _placeOfBirthLabelRe),
     );
   }
 
@@ -26,18 +62,19 @@ class FullPageExtractor {
     String? surname;
     String? givenNames;
 
-    final surnameLabel = RegExp(r'^(surname|last\s*name|nom)', caseSensitive: false);
-    final givenLabel = RegExp(r'^(given\s*names?|first\s*names?|prénom)', caseSensitive: false);
-
     for (var i = 0; i < lines.length; i++) {
       final l = lines[i];
-      if (surnameLabel.hasMatch(l)) {
+      if (_surnameLabelRe.hasMatch(l)) {
         // Value is usually on the next line, or after a colon/slash on the same line
         final inlineValue = _afterColon(l);
-        surname = inlineValue.isNotEmpty ? inlineValue : _nextNonLabelLine(lines, i + 1);
-      } else if (givenLabel.hasMatch(l)) {
+        surname = inlineValue.isNotEmpty
+            ? inlineValue
+            : _nextNonLabelLine(lines, i + 1);
+      } else if (_givenLabelRe.hasMatch(l)) {
         final inlineValue = _afterColon(l);
-        givenNames = inlineValue.isNotEmpty ? inlineValue : _nextNonLabelLine(lines, i + 1);
+        givenNames = inlineValue.isNotEmpty
+            ? inlineValue
+            : _nextNonLabelLine(lines, i + 1);
       }
     }
 
@@ -49,30 +86,22 @@ class FullPageExtractor {
   }
 
   static String _afterColon(String line) {
-    final idx = line.indexOf(RegExp(r'[:/]'));
+    final idx = line.indexOf(_colonOrSlashRe);
     if (idx < 0) return '';
     return line.substring(idx + 1).trim();
   }
 
   static String _nextNonLabelLine(List<String> lines, int start) {
-    final labelPattern = RegExp(
-      r'^(surname|last\s*name|given|first\s*name|nationality|date|sex|place|country|issued|valid)',
-      caseSensitive: false,
-    );
     for (var i = start; i < lines.length && i < start + 3; i++) {
       final l = lines[i].trim();
-      if (l.isNotEmpty && !labelPattern.hasMatch(l) && l.length > 1) return l;
+      if (l.isNotEmpty && !_anyLabelRe.hasMatch(l) && l.length > 1) return l;
     }
     return '';
   }
 
   // ── Issuing country ────────────────────────────────────────────────────────
   static String _extractIssuingCountry(String text) {
-    final pattern = RegExp(
-      r'(country\s*of\s*issue|issuing\s*(country|state|authority)|état\s*délivrant)[^\w]*([A-Z]{2,40})',
-      caseSensitive: false,
-    );
-    final m = pattern.firstMatch(text);
+    final m = _issuingCountryRe.firstMatch(text);
     if (m != null) return _titleCase(m.group(3) ?? '');
     return '';
   }
@@ -81,14 +110,16 @@ class FullPageExtractor {
   static String _extractDateByLabel(String text, RegExp labelPattern) {
     final labelIdx = labelPattern.firstMatch(text)?.end;
     if (labelIdx == null) return '';
-    final snippet = text.substring(labelIdx, (labelIdx + 80).clamp(0, text.length));
+    final snippet = text.substring(
+      labelIdx,
+      (labelIdx + 80).clamp(0, text.length),
+    );
     return _findDate(snippet);
   }
 
   static String _findDate(String snippet) {
     // DD/MM/YYYY or DD-MM-YYYY or DD.MM.YYYY
-    final numeric = RegExp(r'(\d{1,2})[/\-\.](\d{1,2})[/\-\.](\d{4})');
-    var m = numeric.firstMatch(snippet);
+    var m = _numericDateRe.firstMatch(snippet);
     if (m != null) {
       final dd = m.group(1)!.padLeft(2, '0');
       final mm = m.group(2)!.padLeft(2, '0');
@@ -96,13 +127,7 @@ class FullPageExtractor {
       return '$yyyy-$mm-$dd';
     }
     // Month name: DD Month YYYY or Month DD, YYYY
-    final monthNames = 'Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|'
-        'January|February|March|April|May|June|July|August|September|October|November|December';
-    final textual = RegExp(
-      r'(\d{1,2})\s+(' + monthNames + r')\s+(\d{4})',
-      caseSensitive: false,
-    );
-    m = textual.firstMatch(snippet);
+    m = _textualDateRe.firstMatch(snippet);
     if (m != null) {
       final dd = m.group(1)!.padLeft(2, '0');
       final mon = _monthNum(m.group(2)!);
@@ -114,8 +139,18 @@ class FullPageExtractor {
 
   static String _monthNum(String name) {
     const months = [
-      'jan', 'feb', 'mar', 'apr', 'may', 'jun',
-      'jul', 'aug', 'sep', 'oct', 'nov', 'dec'
+      'jan',
+      'feb',
+      'mar',
+      'apr',
+      'may',
+      'jun',
+      'jul',
+      'aug',
+      'sep',
+      'oct',
+      'nov',
+      'dec',
     ];
     final idx = months.indexWhere((m) => name.toLowerCase().startsWith(m));
     return (idx + 1).toString().padLeft(2, '0');
@@ -126,8 +161,7 @@ class FullPageExtractor {
     final m = labelPattern.firstMatch(text);
     if (m == null) return '';
     final snippet = text.substring(m.end, (m.end + 80).clamp(0, text.length));
-    final valuePattern = RegExp(r'[:\s]+([A-Za-z\s,]+)');
-    final vm = valuePattern.firstMatch(snippet);
+    final vm = _labelValueRe.firstMatch(snippet);
     return vm != null ? vm.group(1)!.trim() : '';
   }
 
@@ -152,7 +186,5 @@ class FullPageData {
   final String dateOfIssue;
   final String placeOfBirth;
 
-  bool get hasAnyData =>
-      fullName.isNotEmpty ||
-      issuingCountry.isNotEmpty;
+  bool get hasAnyData => fullName.isNotEmpty || issuingCountry.isNotEmpty;
 }

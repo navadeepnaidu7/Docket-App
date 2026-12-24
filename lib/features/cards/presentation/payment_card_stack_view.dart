@@ -346,12 +346,12 @@ class _StackFaceState extends State<_StackFace> with TickerProviderStateMixin {
         _press,
         _dragX,
         _dragY,
-        widget.scroll,
+        // Only the selected card compensates for scrolling in its position.
+        // The rest move with the viewport and only their clip can change.
+        if (widget.selected) widget.scroll,
       ]),
       builder: (context, child) {
-        final scroll = _scrollOffset;
-        final top = _top.value + (widget.selected ? scroll : 0);
-        final clipTop = math.max(0.0, _clipTop.value + scroll - top);
+        final top = _top.value + (widget.selected ? _scrollOffset : 0);
         final height = _height.value.clamp(0.0, widget.cardHeight);
         final handleOpacity =
             ((height / widget.cardHeight - .6) / .4).clamp(0.0, 1.0) *
@@ -362,7 +362,9 @@ class _StackFaceState extends State<_StackFace> with TickerProviderStateMixin {
           right: 0,
           height: height + (widget.selected ? 48 : 0),
           child: ClipRect(
-            clipper: _DeckClip(clipTop),
+            clipper: widget.selected
+                ? null
+                : _DeckClip(_clipTop.value - top, widget.scroll),
             clipBehavior: widget.selected ? Clip.none : Clip.hardEdge,
             child: Transform.translate(
               offset: Offset(_dragX.value, _dragY.value),
@@ -504,11 +506,16 @@ class _StackFaceState extends State<_StackFace> with TickerProviderStateMixin {
 }
 
 class _DeckClip extends CustomClipper<Rect> {
-  const _DeckClip(this.top);
-  final double top;
+  _DeckClip(this.offset, this.scroll) : super(reclip: scroll);
+  final double offset;
+  final ScrollController scroll;
   @override
-  Rect getClip(Size size) =>
-      Rect.fromLTRB(0, top.clamp(0, size.height), size.width, size.height);
+  Rect getClip(Size size) {
+    final top = offset + (scroll.hasClients ? scroll.offset : 0);
+    return Rect.fromLTRB(0, top.clamp(0, size.height), size.width, size.height);
+  }
+
   @override
-  bool shouldReclip(_DeckClip oldClipper) => oldClipper.top != top;
+  bool shouldReclip(_DeckClip oldClipper) =>
+      oldClipper.offset != offset || oldClipper.scroll != scroll;
 }

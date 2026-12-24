@@ -107,15 +107,29 @@ class _AttachmentPreviewState extends State<AttachmentPreview> {
               : _buildErrorPlaceholder(context, brightness);
         }
 
-        final Widget image = Image.memory(
-          bytes,
-          fit: widget.fit,
-          width: double.infinity,
-          height: double.infinity,
-          errorBuilder: (BuildContext context, Object error, StackTrace? _) {
-            return isPdf
-                ? _buildPdfPlaceholder(context, brightness)
-                : _buildErrorPlaceholder(context, brightness);
+        final Widget image = LayoutBuilder(
+          builder: (context, constraints) {
+            // Only decode enough pixels for this slot. Leave crop headroom
+            // for the cover-fit strip. Full-screen zoom uses the original.
+            final dpr = MediaQuery.devicePixelRatioOf(context);
+            final cover = widget.fit == BoxFit.cover;
+            final edge = constraints.biggest.longestSide * 2;
+            int pixels(double extent) =>
+                ((cover ? edge : extent) * dpr).clamp(1, 1400).ceil();
+            return Image(
+              image: ResizeImage(
+                MemoryImage(bytes),
+                width: pixels(constraints.maxWidth),
+                height: pixels(constraints.maxHeight),
+                policy: ResizeImagePolicy.fit,
+              ),
+              fit: widget.fit,
+              width: double.infinity,
+              height: double.infinity,
+              errorBuilder: (context, error, _) => isPdf
+                  ? _buildPdfPlaceholder(context, brightness)
+                  : _buildErrorPlaceholder(context, brightness),
+            );
           },
         );
 
@@ -138,10 +152,7 @@ class _AttachmentPreviewState extends State<AttachmentPreview> {
 
     return ClipRRect(
       borderRadius: radius,
-      child: Container(
-        color: AppTheme.surface(brightness),
-        child: content,
-      ),
+      child: Container(color: AppTheme.surface(brightness), child: content),
     );
   }
 
@@ -170,7 +181,7 @@ class _AttachmentPreviewState extends State<AttachmentPreview> {
           final double longEdge = math.max(page.width, page.height);
           final double scale = longEdge <= 0
               ? 1.0
-              : (1400 / longEdge).clamp(1.0, 4.0);
+              : math.min(4.0, 1400 / longEdge);
 
           final pageImage = await page.render(
             width: page.width * scale,

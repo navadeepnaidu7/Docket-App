@@ -30,8 +30,8 @@ extension ProfileAvatarShapeX on ProfileAvatarShape {
 
 final profileAvatarShapeProvider =
     StateNotifierProvider<ProfileAvatarShapeNotifier, ProfileAvatarShape>(
-  (Ref ref) => ProfileAvatarShapeNotifier(),
-);
+      (Ref ref) => ProfileAvatarShapeNotifier(),
+    );
 
 class ProfileAvatarShapeNotifier extends StateNotifier<ProfileAvatarShape> {
   ProfileAvatarShapeNotifier() : super(ProfileAvatarShape.rounded) {

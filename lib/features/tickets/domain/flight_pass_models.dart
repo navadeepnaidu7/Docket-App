@@ -135,12 +135,21 @@ enum FlightLiveState {
   cancelled,
   diverted;
 
+  static const Map<String, FlightLiveState> _byLower =
+      <String, FlightLiveState>{
+        'scheduled': FlightLiveState.scheduled,
+        'boarding': FlightLiveState.boarding,
+        'departed': FlightLiveState.departed,
+        'enroute': FlightLiveState.enRoute,
+        'landed': FlightLiveState.landed,
+        'arrived': FlightLiveState.arrived,
+        'cancelled': FlightLiveState.cancelled,
+        'diverted': FlightLiveState.diverted,
+      };
+
   static FlightLiveState fromJson(Object? raw) {
-    final String s = raw?.toString() ?? '';
-    for (final FlightLiveState v in values) {
-      if (v.name.toLowerCase() == s.toLowerCase()) return v;
-    }
-    return FlightLiveState.scheduled;
+    if (raw is! String || raw.isEmpty) return FlightLiveState.scheduled;
+    return _byLower[raw.toLowerCase()] ?? FlightLiveState.scheduled;
   }
 
   /// Off the ground or past it.
@@ -279,12 +288,29 @@ enum FlightUpdateType {
   descending,
   unknown;
 
+  static const Map<String, FlightUpdateType> _byLower =
+      <String, FlightUpdateType>{
+        'gateassigned': FlightUpdateType.gateAssigned,
+        'gatechange': FlightUpdateType.gateChange,
+        'terminalchange': FlightUpdateType.terminalChange,
+        'delay': FlightUpdateType.delay,
+        'earlier': FlightUpdateType.earlier,
+        'boarding': FlightUpdateType.boarding,
+        'departed': FlightUpdateType.departed,
+        'landed': FlightUpdateType.landed,
+        'arrived': FlightUpdateType.arrived,
+        'beltassigned': FlightUpdateType.beltAssigned,
+        'cancelled': FlightUpdateType.cancelled,
+        'diverted': FlightUpdateType.diverted,
+        'aircraftfound': FlightUpdateType.aircraftFound,
+        'cruising': FlightUpdateType.cruising,
+        'descending': FlightUpdateType.descending,
+        'unknown': FlightUpdateType.unknown,
+      };
+
   static FlightUpdateType fromJson(Object? raw) {
-    final String s = raw?.toString() ?? '';
-    for (final FlightUpdateType v in values) {
-      if (v.name.toLowerCase() == s.toLowerCase()) return v;
-    }
-    return FlightUpdateType.unknown;
+    if (raw is! String || raw.isEmpty) return FlightUpdateType.unknown;
+    return _byLower[raw.toLowerCase()] ?? FlightUpdateType.unknown;
   }
 }
 

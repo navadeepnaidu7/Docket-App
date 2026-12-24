@@ -44,7 +44,14 @@ void main() {
         serverPasses: false,
       );
       await sync([item]);
+      final prefs = await SharedPreferences.getInstance();
+      final firstSeen = prefs.getString('notification_first_seen_v1');
+      final scheduled = prefs.getString('notification_scheduled_v1');
+      expect((jsonDecode(firstSeen!) as Map).keys, ['train']);
+      expect(jsonDecode(scheduled!), hasLength(1));
       await sync([item]);
+      expect(prefs.getString('notification_first_seen_v1'), firstSeen);
+      expect(prefs.getString('notification_scheduled_v1'), scheduled);
       expect(gateway.scheduled, hasLength(1));
       expect(gateway.scheduleCalls, 1);
       expect(gateway.permissionRequests, 0);
@@ -54,6 +61,8 @@ void main() {
       await sync([]);
       expect(gateway.scheduled, isEmpty);
       expect(gateway.cancelled, hasLength(1));
+      expect(prefs.getString('notification_first_seen_v1'), firstSeen);
+      expect(prefs.getString('notification_scheduled_v1'), '{}');
       preferences.dispose();
       await service.dispose();
     },

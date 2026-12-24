@@ -224,6 +224,22 @@ void main() {
       );
     },
   );
+  test('interleaved events keep order, first starts and stable ids', () {
+    final result = plan(
+      [
+        pass('movie', id: 'later', start: '2027-01-02T18:41:00Z'),
+        pass('movie', id: 'a', start: '2027-01-02T18:40:00Z'),
+        pass('train', id: 'train', start: '2027-01-02T18:35:00Z'),
+        pass('movie', id: 'z'),
+        pass('movie', id: '0', start: '2027-01-02T18:34:00Z'),
+      ],
+      seen: {'0': DateTime.utc(2027, 1, 2, 16, 29)},
+    );
+    expect(result.map((r) => r.ticketId), ['z', 'train', 'later']);
+    expect(result.first.title, startsWith('2 tickets'));
+    expect(result.first.id, notificationId('reminder:a'));
+    expect(result.first.at.toUtc(), DateTime.utc(2027, 1, 2, 16, 30));
+  });
   test('skips past, expired, excluded, cancelled and departed passes', () {
     expect(plan([pass('movie', start: '2026-12-31T12:00:00Z')]), isEmpty);
     expect(

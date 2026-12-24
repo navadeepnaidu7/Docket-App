@@ -85,22 +85,71 @@ const List<List<int>> _verhoeffP = <List<int>>[
   <int>[7, 0, 4, 6, 9, 1, 3, 2, 5, 8],
 ];
 
+final RegExp _wsSingleRe = RegExp(r'\s');
+final RegExp _lineBreakRe = RegExp(r'[\r\n]+');
+final RegExp _wsPlusRe = RegExp(r'\s+');
+final RegExp _punctRe = RegExp(r'[.,]');
+final RegExp _latinNameRe = RegExp(r"^[A-Za-z][A-Za-z '\-]*$");
+final RegExp _issueDateContextRe = RegExp(
+  r'issue|download|generat|print|valid|जारी',
+);
+final RegExp _dobContextRe = RegExp(r'dob|birth|जन्म');
+final RegExp _digitRunRe = RegExp(r'\d+');
+final RegExp _femaleRe = RegExp(r'\bFEMALE\b|महिला', caseSensitive: false);
+final RegExp _maleRe = RegExp(r'\bMALE\b|पुरुष', caseSensitive: false);
+final RegExp _otherGenderRe = RegExp(
+  r'\bTRANSGENDER\b|\bOTHER\b|ट्रांसजेंडर',
+  caseSensitive: false,
+);
+final RegExp _aadhaarDobAnchorRe = RegExp(
+  r'\b(?:DOB|YOB|Year of Birth|Date of Birth)\b|जन्म',
+  caseSensitive: false,
+);
+final RegExp _aadhaarGenderAnchorRe = RegExp(
+  r'\b(?:MALE|FEMALE)\b',
+  caseSensitive: false,
+);
+final RegExp _addressStartRe = RegExp(r'^address\b', caseSensitive: false);
+final RegExp _addressPrefixRe = RegExp(
+  r'^address\s*[:\-]?\s*',
+  caseSensitive: false,
+);
+final RegExp _latinLetterRe = RegExp(r'[A-Za-z]');
+final RegExp _pinCodeRe = RegExp(r'(?<!\d)\d{6}(?!\d)');
+final RegExp _commaSpaceRe = RegExp(r'\s*,\s*');
+final RegExp _multiSpaceRe = RegExp(r'\s{2,}');
+final RegExp _trailingCommaRe = RegExp(r',\s*$');
+final RegExp _yobRe = RegExp(
+  r'\b(?:YOB|Year of Birth)\s*[:\-]?\s*((?:19|20)\d{2})\b',
+  caseSensitive: false,
+);
+final RegExp _panDirectRe = RegExp(r'[A-Z]{5}\d{4}[A-Z]');
+final RegExp _wsDashRe = RegExp(r'[\s\-]');
+final RegExp _panRestTrimRe = RegExp(r'^[\s:/\-]+');
+
 /// The Verhoeff check UIDAI uses for the twelfth digit. It catches every
 /// single-digit misread and every swap of neighbouring digits.
 bool verhoeffValid(String digits) {
-  if (digits.isEmpty || !RegExp(r'^\d+$').hasMatch(digits)) return false;
+  final int len = digits.length;
+  if (len == 0) return false;
   var c = 0;
-  for (var i = 0; i < digits.length; i++) {
-    final int n = digits.codeUnitAt(digits.length - 1 - i) - 48;
-    c = _verhoeffD[c][_verhoeffP[i % 8][n]];
+  for (var i = 0; i < len; i++) {
+    final int n = digits.codeUnitAt(len - 1 - i) - 48;
+    if (n < 0 || n > 9) return false;
+    c = _verhoeffD[c][_verhoeffP[i & 7][n]];
   }
   return c == 0;
 }
 
 /// Twelve digits, not starting with 0 or 1, with a valid check digit.
 bool aadhaarNumberValid(String raw) {
-  final String digits = raw.replaceAll(RegExp(r'\s'), '');
-  return RegExp(r'^[2-9]\d{11}$').hasMatch(digits) && verhoeffValid(digits);
+  final String digits = raw.contains(_wsSingleRe)
+      ? raw.replaceAll(_wsSingleRe, '')
+      : raw;
+  if (digits.length != 12) return false;
+  final int first = digits.codeUnitAt(0);
+  if (first < 50 || first > 57) return false; // '2'..'9'
+  return verhoeffValid(digits);
 }
 
 String formatAadhaar(String digits) =>
@@ -111,32 +160,42 @@ String formatAadhaar(String digits) =>
 const String _panHolderTypes = 'ABCFGHLJPT';
 
 bool panNumberValid(String raw) {
-  final RegExpMatch? m = RegExp(r'^[A-Z]{5}\d{4}[A-Z]$').firstMatch(raw);
-  return m != null && _panHolderTypes.contains(raw[3]);
+  if (raw.length != 10) return false;
+  for (var i = 0; i < 5; i++) {
+    final int u = raw.codeUnitAt(i);
+    if (u < 65 || u > 90) return false;
+  }
+  for (var i = 5; i < 9; i++) {
+    final int u = raw.codeUnitAt(i);
+    if (u < 48 || u > 57) return false;
+  }
+  final int last = raw.codeUnitAt(9);
+  if (last < 65 || last > 90) return false;
+  return _panHolderTypes.contains(raw[3]);
 }
 
 // ── Shared helpers ──────────────────────────────────────────────────────────
 
 List<String> _lines(String text) => text
-    .split(RegExp(r'[\r\n]+'))
+    .split(_lineBreakRe)
     .map((String l) => l.trim())
     .where((String l) => l.isNotEmpty)
     .toList();
 
 String _titleCase(String s) => s
     .toLowerCase()
-    .split(RegExp(r'\s+'))
+    .split(_wsPlusRe)
     .where((String w) => w.isNotEmpty)
     .map((String w) => '${w[0].toUpperCase()}${w.substring(1)}')
     .join(' ');
 
 /// A line of Latin script with no digits: the shape of a printed name.
 bool _looksLikeName(String line, Set<String> reject) {
-  final String clean = line.replaceAll(RegExp(r'[.,]'), ' ').trim();
+  final String clean = line.replaceAll(_punctRe, ' ').trim();
   if (clean.length < 3 || clean.length > 48) return false;
-  if (!RegExp(r"^[A-Za-z][A-Za-z '\-]*$").hasMatch(clean)) return false;
+  if (!_latinNameRe.hasMatch(clean)) return false;
   final List<String> words = clean
-      .split(RegExp(r'\s+'))
+      .split(_wsPlusRe)
       .where((String w) => w.isNotEmpty)
       .toList();
   if (words.isEmpty || words.length > 5) return false;
@@ -145,7 +204,7 @@ bool _looksLikeName(String line, Set<String> reject) {
 }
 
 String _cleanName(String line) =>
-    _titleCase(line.replaceAll(RegExp(r'[.,]'), ' ').trim());
+    _titleCase(line.replaceAll(_punctRe, ' ').trim());
 
 final RegExp _dateRe = RegExp(
   r'\b(\d{2})\s?[/\-.]\s?(\d{2})\s?[/\-.]\s?(\d{4})\b',
@@ -181,10 +240,10 @@ String _dateOfBirth(String text, DateTime now) {
         .toLowerCase();
     final String lastLine = before.split('\n').last;
     final String context = lastLine.trim().isEmpty ? before : lastLine;
-    if (RegExp(r'issue|download|generat|print|valid|जारी').hasMatch(context)) {
+    if (_issueDateContextRe.hasMatch(context)) {
       continue;
     }
-    if (RegExp(r'dob|birth|जन्म').hasMatch(context)) {
+    if (_dobContextRe.hasMatch(context)) {
       labeled ??= date;
     } else {
       plain ??= date;
@@ -243,12 +302,14 @@ String _aadhaarNumber(String text) {
   for (final RegExpMatch m in _aadhaarGrouped.allMatches(withoutVid)) {
     final String digits = '${m.group(1)}${m.group(2)}${m.group(3)}';
     if (aadhaarNumberValid(digits)) return formatAadhaar(digits);
-    if (RegExp(r'^[2-9]').hasMatch(digits)) unchecked ??= digits;
+    final int first = digits.codeUnitAt(0);
+    if (first >= 50 && first <= 57) unchecked ??= digits;
   }
   // Groups that OCR split across lines.
-  final List<String> runs = RegExp(
-    r'\d+',
-  ).allMatches(withoutVid).map((Match m) => m.group(0)!).toList();
+  final List<String> runs = _digitRunRe
+      .allMatches(withoutVid)
+      .map((Match m) => m.group(0)!)
+      .toList();
   for (var i = 0; i + 2 < runs.length; i++) {
     if (runs[i].length != 4 || runs[i + 1].length != 4) continue;
     if (runs[i + 2].length != 4) continue;
@@ -259,16 +320,13 @@ String _aadhaarNumber(String text) {
 }
 
 String _aadhaarGender(String text) {
-  if (RegExp(r'\bFEMALE\b|महिला', caseSensitive: false).hasMatch(text)) {
+  if (_femaleRe.hasMatch(text)) {
     return 'Female';
   }
-  if (RegExp(r'\bMALE\b|पुरुष', caseSensitive: false).hasMatch(text)) {
+  if (_maleRe.hasMatch(text)) {
     return 'Male';
   }
-  if (RegExp(
-    r'\bTRANSGENDER\b|\bOTHER\b|ट्रांसजेंडर',
-    caseSensitive: false,
-  ).hasMatch(text)) {
+  if (_otherGenderRe.hasMatch(text)) {
     return 'Other';
   }
   return '';
@@ -278,21 +336,13 @@ String _aadhaarGender(String text) {
 /// the Hindi name sometimes in between. That anchor beats "first line in
 /// capitals", which picked up headers and missed names printed in title case.
 String _aadhaarName(List<String> lines) {
-  final int anchor = lines.indexWhere(
-    (String l) => RegExp(
-      r'\b(?:DOB|YOB|Year of Birth|Date of Birth)\b|जन्म',
-      caseSensitive: false,
-    ).hasMatch(l),
-  );
+  final int anchor = lines.indexWhere(_aadhaarDobAnchorRe.hasMatch);
   if (anchor > 0) {
     for (var i = anchor - 1; i >= 0 && i >= anchor - 3; i--) {
       if (_looksLikeName(lines[i], _aadhaarReject)) return _cleanName(lines[i]);
     }
   }
-  final int gender = lines.indexWhere(
-    (String l) =>
-        RegExp(r'\b(?:MALE|FEMALE)\b', caseSensitive: false).hasMatch(l),
-  );
+  final int gender = lines.indexWhere(_aadhaarGenderAnchorRe.hasMatch);
   if (gender > 1) {
     for (var i = gender - 2; i >= 0 && i >= gender - 4; i--) {
       if (_looksLikeName(lines[i], _aadhaarReject)) return _cleanName(lines[i]);
@@ -310,28 +360,26 @@ String _aadhaarName(List<String> lines) {
 
 /// The back: from the "Address" label to the line with the six-digit PIN.
 String _aadhaarAddress(List<String> lines) {
-  final int start = lines.indexWhere(
-    (String l) => RegExp(r'^address\b', caseSensitive: false).hasMatch(l),
-  );
+  final int start = lines.indexWhere(_addressStartRe.hasMatch);
   if (start == -1) return '';
   final List<String> parts = <String>[];
   final String first = lines[start]
-      .replaceFirst(RegExp(r'^address\s*[:\-]?\s*', caseSensitive: false), '')
+      .replaceFirst(_addressPrefixRe, '')
       .trim();
   if (first.isNotEmpty) parts.add(first);
   for (var i = start + 1; i < lines.length && i <= start + 7; i++) {
     final String line = lines[i];
     if (_aadhaarGrouped.hasMatch(line) || _vid.hasMatch(line)) break;
     // Skip the Hindi copy of the address; keep the Latin one.
-    if (!RegExp(r'[A-Za-z]').hasMatch(line)) continue;
+    if (!_latinLetterRe.hasMatch(line)) continue;
     parts.add(line);
-    if (RegExp(r'(?<!\d)\d{6}(?!\d)').hasMatch(line)) break;
+    if (_pinCodeRe.hasMatch(line)) break;
   }
   return parts
       .join(' ')
-      .replaceAll(RegExp(r'\s*,\s*'), ', ')
-      .replaceAll(RegExp(r'\s{2,}'), ' ')
-      .replaceAll(RegExp(r',\s*$'), '')
+      .replaceAll(_commaSpaceRe, ', ')
+      .replaceAll(_multiSpaceRe, ' ')
+      .replaceAll(_trailingCommaRe, '')
       .trim();
 }
 
@@ -341,10 +389,7 @@ IdScanResult parseAadhaarText(String raw, {DateTime? now}) {
   final List<String> lines = _lines(raw);
   String dob = _dateOfBirth(fixed, today);
   if (dob.isEmpty) {
-    final RegExpMatch? yob = RegExp(
-      r'\b(?:YOB|Year of Birth)\s*[:\-]?\s*((?:19|20)\d{2})\b',
-      caseSensitive: false,
-    ).firstMatch(fixed);
+    final RegExpMatch? yob = _yobRe.firstMatch(fixed);
     if (yob != null) dob = yob.group(1)!;
   }
   return IdScanResult(
@@ -387,13 +432,13 @@ const Set<String> _panReject = <String>{
 /// and 10 are letters, 6-9 digits, so each character is coerced to the class
 /// its position needs before the shape is checked.
 String _panNumber(String text) {
-  final String direct = RegExp(r'[A-Z]{5}\d{4}[A-Z]')
+  final String direct = _panDirectRe
       .allMatches(text.replaceAll(' ', ''))
       .map((Match m) => m.group(0)!)
       .firstWhere(panNumberValid, orElse: () => '');
   if (direct.isNotEmpty) return direct;
   for (final String line in _lines(text)) {
-    final String squeezed = line.replaceAll(RegExp(r'[\s\-]'), '');
+    final String squeezed = line.replaceAll(_wsDashRe, '');
     for (var i = 0; i + 10 <= squeezed.length; i++) {
       final String window = squeezed.substring(i, i + 10);
       final StringBuffer out = StringBuffer();
@@ -408,7 +453,10 @@ String _panNumber(String text) {
           out.write(c);
         }
       }
-      if (ok && panNumberValid(out.toString())) return out.toString();
+      if (ok) {
+        final String candidate = out.toString();
+        if (panNumberValid(candidate)) return candidate;
+      }
     }
   }
   return '';
@@ -422,7 +470,7 @@ String _panLabeled(List<String> lines, RegExp label, {int from = 0}) {
     if (m == null) continue;
     final String rest = lines[i]
         .substring(m.end)
-        .replaceFirst(RegExp(r'^[\s:/\-]+'), '');
+        .replaceFirst(_panRestTrimRe, '');
     if (_looksLikeName(rest, _panReject)) return _cleanName(rest);
     for (var j = i + 1; j < lines.length && j <= i + 2; j++) {
       if (_looksLikeName(lines[j], _panReject)) return _cleanName(lines[j]);

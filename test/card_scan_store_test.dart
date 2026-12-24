@@ -90,7 +90,11 @@ void main() {
     await expectLater(
       store.read(
         cardId: 'missing',
-        scan: const CardScanRef(side: 'front', fileName: 'front.enc', sizeBytes: 1),
+        scan: const CardScanRef(
+          side: 'front',
+          fileName: 'front.enc',
+          sizeBytes: 1,
+        ),
       ),
       throwsStateError,
     );

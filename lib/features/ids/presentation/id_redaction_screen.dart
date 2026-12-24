@@ -5,7 +5,6 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
-import 'package:image/image.dart' as img;
 
 import '../../../core/theme/app_theme.dart';
 import '../application/id_media_service.dart';
@@ -84,17 +83,15 @@ class _IdRedactionScreenState extends State<IdRedactionScreen> {
           var total = 0;
           for (final page in document.pages) {
             if (!mounted) return;
-            final bytes = await compute(
-              _jpeg,
-              await rasterIdPage(page, longEdge: 1600),
-            );
+            final (bytes, ratio) = await rasterIdPageJpeg(page, longEdge: 1600);
             total += bytes.length;
             if (total > 35 * 1024 * 1024) {
               throw const FormatException(
                 'This PDF is too large to edit on this device.',
               );
             }
-            await _addPage(bytes);
+            _pages.add(bytes);
+            _ratios.add(ratio);
           }
         } finally {
           await document.dispose();
@@ -159,6 +156,12 @@ class _IdRedactionScreenState extends State<IdRedactionScreen> {
       final flattened = await picture.toImage(width, height);
       picture.dispose();
       try {
+        if (widget.isPdf) {
+          final raw = (await flattened.toByteData(
+            format: ui.ImageByteFormat.rawRgba,
+          ))!.buffer.asUint8List();
+          return compute(encodeRawRgbaToJpeg, (raw, width, height, 92));
+        }
         return (await flattened.toByteData(
           format: ui.ImageByteFormat.png,
         ))!.buffer.asUint8List();
@@ -185,8 +188,11 @@ class _IdRedactionScreenState extends State<IdRedactionScreen> {
       var outputSize = 0;
       for (var i = 0; i < _pages.length; i++) {
         if (!mounted) return;
-        final flattened = await _flatten(i, watermark);
-        final page = widget.isPdf ? await compute(_jpeg, flattened) : flattened;
+        final bool hasRedactions = (_redactions[i]?.isNotEmpty ?? false);
+        // Unmodified PDF pages are already JPEG-encoded at target resolution.
+        final page = (widget.isPdf && !hasRedactions && watermark.isEmpty)
+            ? _pages[i]
+            : await _flatten(i, watermark);
         outputSize += page.length;
         if (outputSize > 35 * 1024 * 1024) {
           throw const FormatException('The sharing copy is too large.');
@@ -421,9 +427,6 @@ class _IdRedactionScreenState extends State<IdRedactionScreen> {
     );
   }
 }
-
-Uint8List _jpeg(Uint8List bytes) =>
-    img.encodeJpg(img.decodeImage(bytes)!, quality: 92);
 
 class _RedactionPainter extends CustomPainter {
   _RedactionPainter(this.rectangles);

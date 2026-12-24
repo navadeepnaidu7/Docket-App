@@ -5,13 +5,13 @@ import 'account_profile_store.dart';
 
 final accountProfileProvider =
     StateNotifierProvider<AccountProfileNotifier, AccountProfile>(
-  (Ref ref) => AccountProfileNotifier(),
-);
+      (Ref ref) => AccountProfileNotifier(),
+    );
 
 class AccountProfileNotifier extends StateNotifier<AccountProfile> {
   AccountProfileNotifier({AccountProfileStore? store})
-      : _store = store ?? const SecureAccountProfileStore(),
-        super(AccountProfile.empty) {
+    : _store = store ?? const SecureAccountProfileStore(),
+      super(AccountProfile.empty) {
     _load();
   }
 
@@ -34,20 +34,20 @@ class AccountProfileNotifier extends StateNotifier<AccountProfile> {
   }
 
   Future<void> _load() => _serialize(() async {
-        final String? raw;
-        try {
-          raw = await _store.read();
-        } catch (_) {
-          // Policy: a store that will not open leaves the profile empty rather
-          // than taking the app down on launch. Every field here is optional
-          // and re-enterable, and `_hydrated` stays false so a later edit still
-          // persists normally once the keystore recovers.
-          return;
-        }
-        if (raw == null || raw.isEmpty) return;
-        if (_hydrated || !mounted) return;
-        state = AccountProfile.fromJson(raw);
-      });
+    final String? raw;
+    try {
+      raw = await _store.read();
+    } catch (_) {
+      // Policy: a store that will not open leaves the profile empty rather
+      // than taking the app down on launch. Every field here is optional
+      // and re-enterable, and `_hydrated` stays false so a later edit still
+      // persists normally once the keystore recovers.
+      return;
+    }
+    if (raw == null || raw.isEmpty) return;
+    if (_hydrated || !mounted) return;
+    state = AccountProfile.fromJson(raw);
+  });
 
   /// Applies [fn] to the profile and persists the result.
   ///
@@ -79,7 +79,8 @@ class AccountProfileNotifier extends StateNotifier<AccountProfile> {
     _hydrated = wasHydrated;
   }
 
-  Future<void> update(AccountProfile Function(AccountProfile) fn) => _mutate(fn);
+  Future<void> update(AccountProfile Function(AccountProfile) fn) =>
+      _mutate(fn);
 
   Future<void> setDateOfBirth(String value) =>
       _mutate((AccountProfile p) => p.copyWith(dateOfBirth: value.trim()));
@@ -88,26 +89,25 @@ class AccountProfileNotifier extends StateNotifier<AccountProfile> {
       _mutate((AccountProfile p) => p.copyWith(phone: value.trim()));
 
   Future<void> setNationality(String value) => _mutate(
-        (AccountProfile p) =>
-            p.copyWith(nationality: value.trim().toUpperCase()),
-      );
+    (AccountProfile p) => p.copyWith(nationality: value.trim().toUpperCase()),
+  );
 
   Future<void> setCity(String value) =>
       _mutate((AccountProfile p) => p.copyWith(city: value.trim()));
 
   Future<void> clear() => _serialize(() async {
-        if (!mounted) return;
-        final AccountProfile previous = state;
-        final bool wasHydrated = _hydrated;
-        state = AccountProfile.empty;
-        _hydrated = true;
-        try {
-          await _store.delete();
-        } catch (_) {
-          // The record is still on disk, so showing a cleared profile would be
-          // a lie about what the device holds.
-          _restore(previous, wasHydrated);
-          rethrow;
-        }
-      });
+    if (!mounted) return;
+    final AccountProfile previous = state;
+    final bool wasHydrated = _hydrated;
+    state = AccountProfile.empty;
+    _hydrated = true;
+    try {
+      await _store.delete();
+    } catch (_) {
+      // The record is still on disk, so showing a cleared profile would be
+      // a lie about what the device holds.
+      _restore(previous, wasHydrated);
+      rethrow;
+    }
+  });
 }

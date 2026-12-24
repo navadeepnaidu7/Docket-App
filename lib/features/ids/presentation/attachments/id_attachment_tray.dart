@@ -55,9 +55,9 @@ class _IdAttachmentTrayState extends State<IdAttachmentTray> {
     final tertiaryStyle = TextStyle(
       fontSize: 13,
       fontWeight: FontWeight.w500,
-      color: AppTheme.ink(brightness).withValues(
-        alpha: brightness == Brightness.dark ? 0.52 : 0.40,
-      ),
+      color: AppTheme.ink(
+        brightness,
+      ).withValues(alpha: brightness == Brightness.dark ? 0.52 : 0.40),
     );
 
     return LayoutBuilder(
@@ -75,8 +75,7 @@ class _IdAttachmentTrayState extends State<IdAttachmentTray> {
           availableHeight: availableHeight,
         );
 
-        final safePageIndex =
-            count == 0 ? 0 : _currentPage.clamp(0, count - 1);
+        final safePageIndex = count == 0 ? 0 : _currentPage.clamp(0, count - 1);
 
         return Column(
           mainAxisSize: MainAxisSize.min,
@@ -112,10 +111,7 @@ class _IdAttachmentTrayState extends State<IdAttachmentTray> {
             // Counter (only when count > 1)
             if (showCounter) ...[
               const SizedBox(height: 12),
-              Text(
-                '${safePageIndex + 1} of $count',
-                style: tertiaryStyle,
-              ),
+              Text('${safePageIndex + 1} of $count', style: tertiaryStyle),
             ],
 
             // Strip (only when attachments exist)
@@ -137,10 +133,7 @@ class _IdAttachmentTrayState extends State<IdAttachmentTray> {
             // Swipe hint (only when count > 1 and height allows)
             if (showSwipeHint) ...[
               const SizedBox(height: 14),
-              Text(
-                'Swipe to see more',
-                style: tertiaryStyle,
-              ),
+              Text('Swipe to see more', style: tertiaryStyle),
             ],
           ],
         );

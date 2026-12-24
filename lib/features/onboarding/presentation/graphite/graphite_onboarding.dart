@@ -5,13 +5,12 @@ import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-import '../../../../core/assets/app_assets.dart';
 import '../../../../core/haptics/haptic_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../shared/widgets/bounce_tap.dart';
+import 'graphite_account.dart';
 import 'graphite_brands.dart';
 import 'graphite_kit.dart';
 import 'graphite_motion.dart';
@@ -20,7 +19,7 @@ import 'graphite_scenes.dart';
 
 /// Onboarding in the language of a system setup sheet: a black page, one
 /// graphite object acting out the feature, a white line running into grey
-/// copy, and one solid button that never leaves its place.
+/// copy, and one solid button that follows the page turn.
 ///
 /// Pages are a continuous value, so a swipe scrubs the dissolve directly and
 /// the buttons release the same spring.
@@ -28,11 +27,11 @@ class GraphiteOnboarding extends StatefulWidget {
   const GraphiteOnboarding({
     super.key,
     required this.onSignIn,
-    required this.onSkipSignIn,
+    required this.onEnter,
   });
 
-  final VoidCallback onSignIn;
-  final VoidCallback onSkipSignIn;
+  final Future<bool> Function() onSignIn;
+  final VoidCallback onEnter;
 
   @override
   State<GraphiteOnboarding> createState() => _GraphiteOnboardingState();
@@ -59,7 +58,7 @@ class _GraphiteOnboardingState extends State<GraphiteOnboarding>
 
   final GraphiteFrame _frame = GraphiteFrame();
 
-  /// Nearest settled page. Only this rebuilds the controls.
+  /// Nearest page for Back handling and the progress indicator.
   final ValueNotifier<int> _current = ValueNotifier<int>(0);
   int _target = 0;
   bool _lockTapped = false;
@@ -68,12 +67,18 @@ class _GraphiteOnboardingState extends State<GraphiteOnboarding>
 
   List<GraphitePage> get _slots => _frame.slots;
   int get _last => _slots.length - 1;
+  int get _account => _last - 1;
+  bool _signingIn = false;
+  bool _signedIn = false;
+
+  // Only an explicit choice can unlock the celebration.
+  int get _swipeLimit => _target == _last ? _last : _account;
 
   @override
   void initState() {
     super.initState();
     _clock.addListener(_tick);
-    _clock.repeat(min: 0, max: 86400, period: const Duration(days: 1));
+    _resumeClock();
     GraphiteBrand.precache();
     _open();
   }
@@ -119,6 +124,12 @@ class _GraphiteOnboardingState extends State<GraphiteOnboarding>
     super.dispose();
   }
 
+  void _resumeClock() {
+    if (!_clock.isAnimating) {
+      _clock.repeat(min: 0, max: 86400, period: const Duration(days: 1));
+    }
+  }
+
   void _tick() {
     if (!_ready) return;
     _frame
@@ -135,6 +146,9 @@ class _GraphiteOnboardingState extends State<GraphiteOnboarding>
 
     final int near = _frame.page.round();
     if (near != _current.value) _current.value = near;
+    if (near == _account && !_page.isAnimating && _dragFrom == null) {
+      _clock.stop();
+    }
 
     // The one haptic that belongs to an illustration: the lock closing.
     if (_slots[near].scene == GraphiteScene.onDevice &&
@@ -147,6 +161,7 @@ class _GraphiteOnboardingState extends State<GraphiteOnboarding>
   }
 
   void _go(int target, {double velocity = 0}) {
+    _resumeClock();
     _target = target.clamp(0, _last);
     if (_frame.reduceMotion) {
       _page.animateTo(
@@ -167,37 +182,62 @@ class _GraphiteOnboardingState extends State<GraphiteOnboarding>
     );
   }
 
-  void _next() => _go(_target + 1);
+  void _next() => _go(math.min(_target + 1, _account));
 
-  void _back() => _go(_target - 1);
+  void _back() {
+    if (!_signingIn && !_signedIn) _go(_target - 1);
+  }
 
-  /// Drops the pages in between, so skipping is one dissolve to the end and
-  /// Back returns to where the user left off.
+  // Keep the account decision and the celebration separate, even on Skip.
   void _skip() {
-    final int keep = math.max(_target, _page.value.ceil().clamp(0, _last));
-    if (keep >= _last) return _go(_last);
+    final int keep = math.max(_target, _page.value.ceil().clamp(0, _account));
+    if (keep >= _account) return _go(_account);
+    final int account = _account;
     _frame
-      ..slots = <GraphitePage>[..._slots.take(keep + 1), _slots.last]
-      ..starts = <double?>[..._frame.starts.take(keep + 1), null];
-    _go(_last);
+      ..slots = <GraphitePage>[
+        ..._slots.take(keep + 1),
+        ..._slots.skip(account),
+      ]
+      ..starts = <double?>[..._frame.starts.take(keep + 1), null, null];
+    _go(_account);
+  }
+
+  Future<void> _signIn() async {
+    if (_signingIn || _target != _account) return;
+    setState(() => _signingIn = true);
+    try {
+      final bool success = await widget.onSignIn();
+      if (!mounted || !success) return;
+      _signedIn = true;
+      _go(_last);
+    } finally {
+      if (mounted) setState(() => _signingIn = false);
+    }
+  }
+
+  void _guest() {
+    if (!_signingIn && _target == _account) _go(_last);
   }
 
   void _dragUpdate(DragUpdateDetails d) {
+    if (_signingIn || _signedIn) return;
+    _resumeClock();
     _dragFrom ??= _page.value;
     _page.stop();
     double next = _page.value - d.primaryDelta! / context.size!.width * 1.15;
-    if (next < 0 || next > _last) {
+    if (next < 0 || next > _swipeLimit) {
       // Rubber band at either end.
       next = _page.value - d.primaryDelta! / context.size!.width * 0.25;
     }
     final double from = _dragFrom!.roundToDouble();
     _page.value = next.clamp(
       math.max(from - 1, -0.12),
-      math.min(from + 1, _last + 0.12),
+      math.min(from + 1, _swipeLimit.toDouble()),
     );
   }
 
   void _dragEnd(DragEndDetails d) {
+    if (_signingIn || _signedIn) return;
     final double velocity = -(d.primaryVelocity ?? 0) / context.size!.width;
     final int from = (_dragFrom ?? _page.value).round();
     _dragFrom = null;
@@ -211,7 +251,11 @@ class _GraphiteOnboardingState extends State<GraphiteOnboarding>
     } else if (moved.abs() > 0.33) {
       target = from + moved.sign.toInt();
     }
-    _go(target, velocity: velocity.clamp(-4.0, 4.0));
+    final int limit = _swipeLimit;
+    _go(
+      math.min(target, limit),
+      velocity: target > limit ? 0 : velocity.clamp(-4.0, 4.0),
+    );
   }
 
   static TextStyle _copyStyle(Color color, FontWeight weight) => AppFonts.ui(
@@ -225,6 +269,10 @@ class _GraphiteOnboardingState extends State<GraphiteOnboarding>
   double _copyHeight(double width, TextScaler scaler) {
     double tallest = 0;
     for (final GraphitePage page in graphitePages) {
+      if (page.scene == GraphiteScene.account ||
+          page.scene == GraphiteScene.ready) {
+        continue;
+      }
       final TextPainter p = TextPainter(
         textDirection: TextDirection.ltr,
         textScaler: scaler,
@@ -299,18 +347,38 @@ class _GraphiteOnboardingState extends State<GraphiteOnboarding>
                         child: Stack(
                           children: <Widget>[
                             Positioned.fill(
-                              child: ExcludeSemantics(
-                                child: RepaintBoundary(
-                                  child: CustomPaint(
-                                    painter: GraphiteStagePainter(
+                              child: AnimatedBuilder(
+                                animation: _page,
+                                builder: (_, child) {
+                                  final double progress =
+                                      _page.value - _account;
+                                  if (progress <= 0) return child!;
+                                  return Padding(
+                                    padding: EdgeInsets.only(
+                                      top: stageTop,
+                                      bottom: inset.bottom + 24,
+                                    ),
+                                    child: _Completion(
                                       frame: _frame,
-                                      region: Rect.fromLTRB(
-                                        0,
-                                        stageTop,
-                                        size.width,
-                                        copyTop - 16,
+                                      clock: _clock,
+                                      progress: progress,
+                                      onEnter: widget.onEnter,
+                                    ),
+                                  );
+                                },
+                                child: ExcludeSemantics(
+                                  child: RepaintBoundary(
+                                    child: CustomPaint(
+                                      painter: GraphiteStagePainter(
+                                        frame: _frame,
+                                        region: Rect.fromLTRB(
+                                          0,
+                                          stageTop,
+                                          size.width,
+                                          copyTop - 16,
+                                        ),
+                                        repaint: _clock,
                                       ),
-                                      repaint: _clock,
                                     ),
                                   ),
                                 ),
@@ -336,16 +404,44 @@ class _GraphiteOnboardingState extends State<GraphiteOnboarding>
                               child: _Entrance(
                                 animation: _reveal,
                                 begin: 0.45,
-                                child: ValueListenableBuilder<int>(
-                                  valueListenable: _current,
-                                  builder: (_, int current, _) => _Controls(
-                                    scene: _slots[current].scene,
-                                    onNext: _next,
-                                    onSkip: _skip,
-                                    onSignIn: widget.onSignIn,
-                                    onSkipSignIn: widget.onSkipSignIn,
-                                  ),
+                                child: _Controls(
+                                  width: math.min(420, copyWidth),
+                                  page: _page,
+                                  frame: _frame,
+                                  onNext: _next,
+                                  onSkip: _skip,
                                 ),
+                              ),
+                            ),
+                            Positioned.fill(
+                              top: stageTop,
+                              bottom: inset.bottom + 12,
+                              child: AnimatedBuilder(
+                                animation: _page,
+                                child: GraphiteAccount(
+                                  page: _slots[_account],
+                                  busy: _signingIn,
+                                  onSignIn: _signIn,
+                                  onGuest: _guest,
+                                ),
+                                builder: (_, child) {
+                                  final double distance =
+                                      (_page.value - _account).abs();
+                                  if (distance >= 0.5) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  return _Resolve(
+                                    amount:
+                                        1 -
+                                        GraphiteMotion.smoothstep(
+                                          0.03,
+                                          0.5,
+                                          distance,
+                                        ),
+                                    rise: _frame.reduceMotion ? 0 : 12,
+                                    child: child!,
+                                  );
+                                },
                               ),
                             ),
                             Positioned(
@@ -363,7 +459,9 @@ class _GraphiteOnboardingState extends State<GraphiteOnboarding>
                                     filled:
                                         graphitePages.indexOf(_slots[current]) +
                                         1,
-                                    onBack: _back,
+                                    onBack: _signedIn || _signingIn
+                                        ? null
+                                        : _back,
                                   ),
                                 ),
                               ),
@@ -462,7 +560,7 @@ class _Copy extends StatelessWidget {
       builder: (BuildContext context, _) {
         return Stack(
           children: <Widget>[
-            for (int i = 0; i < frame.slots.length; i++)
+            for (int i = 0; i < frame.slots.length - 2; i++)
               if ((frame.page - i).abs() < 0.62) _page(i),
           ],
         );
@@ -541,11 +639,11 @@ class _TopBar extends StatelessWidget {
 
   final int count;
   final int filled;
-  final VoidCallback onBack;
+  final VoidCallback? onBack;
 
   @override
   Widget build(BuildContext context) {
-    final bool first = filled == 1;
+    final bool first = filled == 1 || onBack == null;
     return Stack(
       alignment: Alignment.center,
       children: <Widget>[
@@ -621,172 +719,188 @@ class _TopBar extends StatelessWidget {
   }
 }
 
-/// One solid button and, under it, the way out as plain text. The button is
-/// only as wide as what it says, and grows between labels from its centre.
-class _Controls extends StatelessWidget {
-  const _Controls({
-    required this.scene,
-    required this.onNext,
-    required this.onSkip,
-    required this.onSignIn,
-    required this.onSkipSignIn,
+/// Keep the check, heading and action together. The illustration gives up
+/// space first on short displays or when the title needs more room.
+class _Completion extends StatelessWidget {
+  const _Completion({
+    required this.frame,
+    required this.clock,
+    required this.progress,
+    required this.onEnter,
   });
 
-  static const double button = 52;
-  static const double gap = 6;
-  static const double text = 44;
-  static const double height = button + gap + text;
-
-  final GraphiteScene scene;
-  final VoidCallback onNext;
-  final VoidCallback onSkip;
-  final VoidCallback onSignIn;
-  final VoidCallback onSkipSignIn;
+  final GraphiteFrame frame;
+  final Animation<double> clock;
+  final double progress;
+  final VoidCallback onEnter;
 
   @override
   Widget build(BuildContext context) {
-    final bool last = scene == GraphiteScene.ready;
-    return Column(
+    final double pageFade = GraphiteMotion.smoothstep(0.5, 0.97, progress);
+    final Widget heading = Semantics(
+      container: true,
+      header: true,
+      child: Text(
+        frame.slots.last.title,
+        style: graphiteHeading,
+        textAlign: TextAlign.center,
+      ),
+    );
+
+    // Reserve both positions so revealing the copy never shifts the ring.
+    Widget actions(double title, double button) => Column(
+      mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        _PrimaryButton(
-          label: switch (scene) {
-            GraphiteScene.welcome => 'Get Started',
-            GraphiteScene.ready => 'Continue with Google',
-            _ => 'Continue',
-          },
-          leading: last
-              ? SvgPicture.asset(
-                  AppAssets.googleMark,
-                  width: _PrimaryButton.mark,
-                  height: _PrimaryButton.mark,
-                  excludeFromSemantics: true,
-                )
-              : null,
-          onTap: last ? onSignIn : onNext,
+        _Resolve(
+          amount: title,
+          rise: frame.reduceMotion ? 0 : 12,
+          child: heading,
         ),
-        const SizedBox(height: gap),
-        _TextButton(
-          label: last ? 'Not Now' : 'Skip',
-          onTap: last ? onSkipSignIn : onSkip,
+        const SizedBox(height: 30),
+        SizedBox.fromSize(
+          size: _EnterButton.size,
+          child: button == 0
+              ? null
+              : _EnterButton(progress: button, onEnter: onEnter),
         ),
       ],
+    );
+
+    return Align(
+      alignment: const Alignment(0, -0.32),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Flexible(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                maxWidth: GraphiteStagePainter.designWidth,
+                maxHeight: GraphiteStagePainter.designHeight,
+              ),
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  size: Size.infinite,
+                  painter: GraphiteStagePainter(frame: frame, repaint: clock),
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
+            child: AnimatedBuilder(
+              animation: clock,
+              // Reuse the settled controls while the ring continues to glow.
+              child: actions(1, 1),
+              builder: (_, settled) {
+                if (frame.reduceMotion) {
+                  return Opacity(
+                    opacity: pageFade,
+                    child: IgnorePointer(
+                      ignoring: pageFade == 0,
+                      child: settled,
+                    ),
+                  );
+                }
+                final double elapsed =
+                    frame.elapsed(frame.slots.length - 1) -
+                    GraphiteMotion.checkEnd;
+                final double button =
+                    pageFade *
+                    GraphiteMotion.at(elapsed, 0.18, 0.60, Curves.linear);
+                if (button == 1) return settled!;
+                return actions(
+                  pageFade * GraphiteMotion.at(elapsed, 0, 0.52),
+                  button,
+                );
+              },
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
 
-class _PrimaryButton extends StatelessWidget {
-  const _PrimaryButton({
-    required this.label,
-    required this.onTap,
-    this.leading,
-  });
+/// The arrow starts in the centre, then travels with the right edge as
+/// the capsule opens. The label and the arrow share a single tap target.
+class _EnterButton extends StatelessWidget {
+  const _EnterButton({required this.progress, required this.onEnter});
 
-  static const double mark = 20;
-  static const double _markGap = 10;
-  static const double _side = 34;
-  static const double _least = 168;
+  static const Size size = Size(226, 56);
 
-  final String label;
-  final Widget? leading;
-  final VoidCallback onTap;
+  final double progress;
+  final VoidCallback onEnter;
 
   @override
   Widget build(BuildContext context) {
-    final TextStyle style = AppFonts.ui(
-      fontSize: 17,
-      fontWeight: FontWeight.w600,
-      letterSpacing: -0.2,
-      color: Graphite.page,
-    );
-    final TextPainter measured = TextPainter(
-      text: TextSpan(text: label, style: style),
-      textDirection: TextDirection.ltr,
-      textScaler: MediaQuery.textScalerOf(context),
-    )..layout();
-    final double content =
-        measured.width + (leading == null ? 0 : mark + _markGap);
-    measured.dispose();
-
-    return LayoutBuilder(
-      builder: (BuildContext context, BoxConstraints box) {
-        final double width = (content + _side * 2).clamp(_least, box.maxWidth);
-        return Semantics(
-          button: true,
-          child: BounceTap(
-            scaleFactor: 0.96,
-            onTap: onTap,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 520),
-              curve: GraphiteMotion.out,
-              width: width,
-              height: _Controls.button,
-              clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(
-                color: Graphite.title,
-                borderRadius: BorderRadius.circular(_Controls.button / 2),
-              ),
-              // Words keep their own size while the button opens or closes
-              // around them, rather than being squeezed by it.
-              child: OverflowBox(
-                minWidth: 0,
-                maxWidth: box.maxWidth,
-                child: _Swap(
-                  id: label,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          if (leading != null) ...<Widget>[
-                            leading!,
-                            const SizedBox(width: _markGap),
-                          ],
-                          Text(label, maxLines: 1, style: style),
-                        ],
-                      ),
+    final double appear = GraphiteMotion.at(progress, 0, 0.42);
+    final double open = GraphiteMotion.at(progress, 0.08, 0.92);
+    final double label = GraphiteMotion.at(progress, 0.28, 0.68);
+    final bool enabled = label > 0.8;
+    final Widget pill = Container(
+      width: GraphiteMotion.mix(size.height, size.width, open),
+      decoration: const ShapeDecoration(
+        shape: StadiumBorder(),
+        color: Graphite.title,
+      ),
+      child: Stack(
+        alignment: Alignment.center,
+        children: <Widget>[
+          if (label > 0)
+            Positioned.fill(
+              left: 18,
+              right: 50,
+              child: _Resolve(
+                amount: label,
+                rise: 0,
+                sigma: 5,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    'Enter Docket',
+                    style: AppFonts.ui(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: -0.2,
+                      color: Graphite.page,
                     ),
                   ),
                 ),
               ),
             ),
+          const Positioned(
+            right: 7,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Graphite.page,
+              ),
+              child: SizedBox.square(
+                dimension: 42,
+                child: Icon(
+                  CupertinoIcons.arrow_right,
+                  color: Graphite.title,
+                  size: 22,
+                ),
+              ),
+            ),
           ),
-        );
-      },
+        ],
+      ),
     );
-  }
-}
-
-class _TextButton extends StatelessWidget {
-  const _TextButton({required this.label, required this.onTap});
-
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      child: BounceTap(
-        scaleFactor: 0.96,
-        onTap: onTap,
-        // The words are small; the target is not.
-        child: Container(
-          height: _Controls.text,
-          width: 132,
-          color: Colors.transparent,
-          alignment: Alignment.center,
-          child: _Swap(
-            id: label,
-            child: Text(
-              label,
-              maxLines: 1,
-              style: AppFonts.ui(
-                fontSize: 15,
-                fontWeight: FontWeight.w500,
-                letterSpacing: -0.1,
-                color: Graphite.body,
+    return IgnorePointer(
+      ignoring: !enabled,
+      child: ExcludeSemantics(
+        excluding: !enabled,
+        child: Semantics(
+          button: true,
+          child: BounceTap(
+            onTap: onEnter,
+            child: Opacity(
+              opacity: appear,
+              child: Transform.scale(
+                scale: GraphiteMotion.mix(0.78, 1, appear),
+                child: Center(child: pill),
               ),
             ),
           ),
@@ -796,31 +910,113 @@ class _TextButton extends StatelessWidget {
   }
 }
 
-/// Trades one label for the next through the flow's blur.
-class _Swap extends StatelessWidget {
-  const _Swap({required this.id, required this.child});
+/// Get Started moves right to make room for Skip on the feature pages.
+/// The account page owns its own actions.
+class _Controls extends StatelessWidget {
+  const _Controls({
+    required this.width,
+    required this.page,
+    required this.frame,
+    required this.onNext,
+    required this.onSkip,
+  });
 
-  final String id;
+  static const double height = 102;
+  final double width;
+  final Animation<double> page;
+  final GraphiteFrame frame;
+  final VoidCallback onNext;
+  final VoidCallback onSkip;
+
+  @override
+  Widget build(BuildContext context) {
+    final double compact = math.min(144, width * 0.62);
+    return Center(
+      child: SizedBox(
+        width: width,
+        child: AnimatedBuilder(
+          animation: page,
+          builder: (BuildContext context, _) {
+            final int account = frame.slots.length - 2;
+            final double position = frame.reduceMotion
+                ? page.value.roundToDouble()
+                : page.value;
+            final double distance = account - position;
+            if (distance <= 0.5) return const SizedBox.shrink();
+            final double row = GraphiteMotion.smoothstep(0.02, 0.98, position);
+            final double reveal = GraphiteMotion.smoothstep(0.5, 0.95, row);
+            final double buttonWidth = GraphiteMotion.mix(
+              math.min(212, width),
+              compact,
+              row,
+            );
+            final double center = GraphiteMotion.mix(
+              width / 2,
+              width - compact / 2,
+              row,
+            );
+
+            return _Resolve(
+              amount: GraphiteMotion.smoothstep(0.5, 0.97, distance),
+              rise: frame.reduceMotion ? 0 : 10,
+              child: Stack(
+                alignment: Alignment.center,
+                children: <Widget>[
+                  if (reveal > 0)
+                    Positioned(
+                      left: 10 * (1 - reveal),
+                      child: Opacity(
+                        opacity: reveal,
+                        child: GraphiteTextAction(label: 'Skip', onTap: onSkip),
+                      ),
+                    ),
+                  Positioned(
+                    key: const ValueKey<String>('primary'),
+                    left: center - buttonWidth / 2,
+                    width: buttonWidth,
+                    child: GraphiteButton(
+                      onTap: onNext,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: <Widget>[
+                          if (row < 0.8)
+                            _Label(
+                              weight: 1 - row,
+                              child: const Text('Get Started'),
+                            ),
+                          if (row > 0.2)
+                            _Label(weight: row, child: const Text('Continue')),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// Keep the lettering on the page spring, even if a drag stops mid-turn.
+class _Label extends StatelessWidget {
+  const _Label({required this.weight, required this.child});
+
+  final double weight;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 420),
-      switchInCurve: const Interval(0.3, 1, curve: GraphiteMotion.out),
-      switchOutCurve: const Interval(0.5, 1, curve: Curves.easeInOut),
-      transitionBuilder: (Widget child, Animation<double> animation) =>
-          AnimatedBuilder(
-            animation: animation,
-            child: child,
-            builder: (_, Widget? child) => _Resolve(
-              amount: animation.value,
-              rise: 0,
-              sigma: 7,
-              child: child!,
-            ),
-          ),
-      child: KeyedSubtree(key: ValueKey<String>(id), child: child),
+    return ExcludeSemantics(
+      excluding: weight < 0.5,
+      child: _Resolve(
+        amount: GraphiteMotion.smoothstep(0.2, 0.78, weight),
+        rise: 0,
+        sigma: 5,
+        child: FittedBox(fit: BoxFit.scaleDown, child: child),
+      ),
     );
   }
 }
