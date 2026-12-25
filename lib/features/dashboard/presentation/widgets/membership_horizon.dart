@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../../../core/motion/drift_clock.dart';
+
 /// Docket's fixed blue and violet light, shared by every horizon.
 /// Card schemes and wallet contents never alter this surface.
 class MembershipHorizon extends StatefulWidget {
@@ -18,38 +20,27 @@ class MembershipHorizon extends StatefulWidget {
 }
 
 class _MembershipHorizonState extends State<MembershipHorizon>
-    with TickerProviderStateMixin {
-  late final _light = AnimationController(
-    vsync: this,
-    duration: const Duration(seconds: 24),
-  );
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver, AmbientDrift {
   late final _bloom = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 1350),
   );
-  late final Listenable _repaint = Listenable.merge([_light, _bloom]);
+  late final Listenable _repaint = Listenable.merge([drift, _bloom]);
   bool _entered = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (MediaQuery.disableAnimationsOf(context)) {
-      _light.stop();
-      _light.value = 0;
       _bloom.value = 1;
-      _entered = true;
-    } else {
-      if (!_entered) {
-        _entered = true;
-        _bloom.forward();
-      }
-      if (!_light.isAnimating) _light.repeat();
+    } else if (!_entered) {
+      _bloom.forward();
     }
+    _entered = true;
   }
 
   @override
   void dispose() {
-    _light.dispose();
     _bloom.dispose();
     super.dispose();
   }
@@ -65,7 +56,7 @@ class _MembershipHorizonState extends State<MembershipHorizon>
             painter: _HorizonLight(
               background: background,
               dark: dark,
-              light: _light,
+              light: drift,
               bloomCtrl: _bloom,
               repaint: _repaint,
             ),
@@ -86,15 +77,18 @@ class _HorizonLight extends CustomPainter {
     required super.repaint,
   });
 
+  static const Duration _period = Duration(seconds: 24);
   static const colors = MembershipHorizon.palette;
-  static final List<Color> _lightModeColors = colors.map((c) {
-    final hsl = HSLColor.fromColor(c);
-    return hsl.withSaturation(hsl.saturation * 0.6).toColor();
-  }).toList(growable: false);
+  static final List<Color> _lightModeColors = colors
+      .map((c) {
+        final hsl = HSLColor.fromColor(c);
+        return hsl.withSaturation(hsl.saturation * 0.6).toColor();
+      })
+      .toList(growable: false);
 
   final Color background;
   final bool dark;
-  final Animation<double> light;
+  final DriftClock light;
   final Animation<double> bloomCtrl;
 
   final Paint _outerPaint = Paint();
@@ -104,7 +98,7 @@ class _HorizonLight extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final double bloom = Curves.easeOutCubic.transform(bloomCtrl.value);
     if (bloom == 0) return;
-    final double phase = light.value * 2 * math.pi;
+    final double phase = light.loop(_period) * 2 * math.pi;
     final double radius = size.width * 0.76;
     // Feather extends outer radius cleanly without a sigma=32 GPU blur pass.
     final double outerRadius = radius + 48;
@@ -112,8 +106,11 @@ class _HorizonLight extends CustomPainter {
     final Rect circle = Rect.fromCircle(center: center, radius: outerRadius);
     final List<Color> baseColors = dark ? colors : _lightModeColors;
 
-    Color tint(int i, double strength) =>
-        Color.lerp(background, baseColors[i % baseColors.length], strength * bloom)!;
+    Color tint(int i, double strength) => Color.lerp(
+      background,
+      baseColors[i % baseColors.length],
+      strength * bloom,
+    )!;
 
     final double strength = dark ? 0.48 : 0.24;
     final double sinPhase = math.sin(phase) * 0.06;

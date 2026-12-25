@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -45,11 +44,8 @@ class PromptSlotInput extends StatefulWidget {
 }
 
 class _PromptSlotInputState extends State<PromptSlotInput>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, PromptCaretState {
   late final TextEditingController _text;
-  final FocusNode _focus = FocusNode();
-  late final AnimationController _blink;
-  Timer? _focusTimer;
   late int _lastLength;
 
   int get _length => widget.length ?? (widget.isDate ? 8 : 9);
@@ -74,42 +70,10 @@ class _PromptSlotInputState extends State<PromptSlotInput>
     final String display = _display(widget.value);
     _text = TextEditingController(text: display);
     _lastLength = display.length;
-    _blink = AnimationController(vsync: this, duration: PromptCaret.period);
-    _focus.addListener(_syncBlink);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _requestFocus());
-  }
-
-  void _requestFocus() {
-    if (!mounted) return;
-    _focusTimer?.cancel();
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _focus.requestFocus();
-      return;
-    }
-    // Focusing during the step slide drops the first keystroke and janks
-    // the incoming motion. PromptTextInput uses the same delay.
-    _focusTimer = Timer(const Duration(milliseconds: 280), () {
-      if (mounted) _focus.requestFocus();
-    });
   }
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _syncBlink();
-  }
-
-  void _syncBlink() {
-    final bool reduced = MediaQuery.disableAnimationsOf(context);
-    final bool live =
-        _focus.hasFocus && !reduced && _text.text.length < _length;
-    if (live) {
-      if (!_blink.isAnimating) _blink.repeat();
-    } else {
-      _blink.stop();
-      _blink.value = 0;
-    }
-  }
+  bool get acceptsInput => _text.text.length < _length;
 
   @override
   void didUpdateWidget(PromptSlotInput oldWidget) {
@@ -121,7 +85,7 @@ class _PromptSlotInputState extends State<PromptSlotInput>
         selection: TextSelection.collapsed(offset: display.length),
       );
       _lastLength = display.length;
-      _syncBlink();
+      syncBlink();
     }
   }
 
@@ -129,7 +93,7 @@ class _PromptSlotInputState extends State<PromptSlotInput>
     final int previous = _lastLength;
     _lastLength = value.length;
     widget.onChanged(_store(value));
-    _syncBlink();
+    syncBlink();
     if (value.length == _length && previous < _length) {
       widget.onComplete?.call();
     }
@@ -137,11 +101,7 @@ class _PromptSlotInputState extends State<PromptSlotInput>
 
   @override
   void dispose() {
-    _focusTimer?.cancel();
-    _focus.removeListener(_syncBlink);
-    _focus.dispose();
     _text.dispose();
-    _blink.dispose();
     super.dispose();
   }
 
@@ -174,16 +134,16 @@ class _PromptSlotInputState extends State<PromptSlotInput>
                   child: IgnorePointer(
                     child: AnimatedBuilder(
                       animation: Listenable.merge(<Listenable>[
-                        _blink,
+                        blink,
                         _text,
-                        _focus,
+                        focus,
                       ]),
                       builder: (BuildContext context, Widget? _) {
                         return _SlotRow(
                           text: _text.text,
                           length: _length,
-                          focused: _focus.hasFocus,
-                          blink: _blink.value,
+                          focused: focus.hasFocus,
+                          blink: blink.value,
                           reduced: MediaQuery.disableAnimationsOf(context),
                           style: glyph,
                           ink: widget.hasError
@@ -198,7 +158,7 @@ class _PromptSlotInputState extends State<PromptSlotInput>
                   label: widget.label,
                   child: TextField(
                     controller: _text,
-                    focusNode: _focus,
+                    focusNode: focus,
                     showCursor: false,
                     autocorrect: false,
                     enableSuggestions: false,

@@ -10,7 +10,7 @@ import 'dart:io';
 import 'package:docket/features/tickets/domain/airline_brands.dart';
 import 'package:docket/features/tickets/presentation/flight/airline_logo.dart';
 import 'package:docket/features/tickets/presentation/flight/flight_brand_style.dart';
-import 'package:docket/features/tickets/presentation/flight/flight_pass_theme.dart';
+import 'package:docket/features/tickets/presentation/pass_face_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -29,9 +29,9 @@ void main() {
     final Map<String, Uint8List> bytes = <String, Uint8List>{};
     await tester.runAsync(() async {
       HttpOverrides.global = null;
-      FlightPassType.name(Colors.white);
-      FlightPassType.date(Colors.white);
-      FlightPassType.small(Colors.white);
+      PassFaceType.name(Colors.white);
+      PassFaceType.date(Colors.white);
+      PassFaceType.small(Colors.white);
       await GoogleFonts.pendingFonts();
       for (final AirlineBrand b in airlineBrands) {
         final File f = File('$_logos/${b.code}.svg');
@@ -114,11 +114,11 @@ class _Header extends StatelessWidget {
                       maxWidth: 150,
                       fallback: Text(
                         brand.name,
-                        style: FlightPassType.name(c.ink),
+                        style: PassFaceType.name(c.ink),
                       ),
                     ),
                   ),
-                  Text('Sat, 21 Nov', style: FlightPassType.date(c.ink)),
+                  Text('Sat, 21 Nov', style: PassFaceType.date(c.ink)),
                 ],
               ),
             ),
@@ -128,7 +128,7 @@ class _Header extends StatelessWidget {
             bottom: 14,
             child: Text(
               '${brand.code}  ${brand.name}',
-              style: FlightPassType.small(c.muted),
+              style: PassFaceType.small(c.muted),
             ),
           ),
         ],

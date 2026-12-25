@@ -24,79 +24,68 @@ class DeveloperSettingsSection extends ConsumerWidget {
   final bool isDark;
 
   Future<void> _editApiBaseUrl(BuildContext context, WidgetRef ref) async {
-    final DevFlags flags = ref.read(devFlagsProvider);
-    final TextEditingController controller = TextEditingController(
-      text: flags.apiBaseUrl,
+    final String? result = await _editText(
+      context,
+      title: 'API base URL',
+      value: ref.read(devFlagsProvider).apiBaseUrl,
+      hint: 'https://api.example.com',
+      helper: 'No trailing slash. Empty forces mock.',
+      keyboardType: TextInputType.url,
     );
-    final String? result = await showDialog<String>(
-      context: context,
-      builder: (BuildContext ctx) {
-        return AlertDialog(
-          title: const Text('API base URL'),
-          content: TextField(
-            controller: controller,
-            autofocus: true,
-            keyboardType: TextInputType.url,
-            decoration: const InputDecoration(
-              hintText: 'https://api.example.com',
-              helperText: 'No trailing slash. Empty forces mock.',
-            ),
-          ),
-          actions: <Widget>[
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, controller.text.trim()),
-              child: const Text('Save'),
-            ),
-          ],
-        );
-      },
-    );
-    controller.dispose();
     if (result == null) return;
-    HapticService.select();
     await ref.read(devFlagsProvider.notifier).setApiBaseUrl(result);
   }
 
   Future<void> _editDevAuthToken(BuildContext context, WidgetRef ref) async {
-    final DevFlags flags = ref.read(devFlagsProvider);
-    final TextEditingController controller = TextEditingController(
-      text: flags.devAuthIdToken,
+    final String? result = await _editText(
+      context,
+      title: 'Dev auth token',
+      value: ref.read(devFlagsProvider).devAuthIdToken,
+      hint: 'dev-google-token',
+      helper: 'Sent as idToken to POST /v1/auth/google',
+      obscure: true,
     );
+    if (result == null) return;
+    await ref.read(devFlagsProvider.notifier).setDevAuthIdToken(result);
+  }
+
+  /// The trimmed text, or null when cancelled.
+  Future<String?> _editText(
+    BuildContext context, {
+    required String title,
+    required String value,
+    required String hint,
+    required String helper,
+    bool obscure = false,
+    TextInputType? keyboardType,
+  }) async {
+    final TextEditingController controller = TextEditingController(text: value);
     final String? result = await showDialog<String>(
       context: context,
-      builder: (BuildContext ctx) {
-        return AlertDialog(
-          title: const Text('Dev auth token'),
-          content: TextField(
-            controller: controller,
-            autofocus: true,
-            obscureText: true,
-            decoration: const InputDecoration(
-              hintText: 'dev-google-token',
-              helperText: 'Sent as idToken to POST /v1/auth/google',
-            ),
+      builder: (BuildContext ctx) => AlertDialog(
+        title: Text(title),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          obscureText: obscure,
+          keyboardType: keyboardType,
+          decoration: InputDecoration(hintText: hint, helperText: helper),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
           ),
-          actions: <Widget>[
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, controller.text.trim()),
-              child: const Text('Save'),
-            ),
-          ],
-        );
-      },
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, controller.text.trim()),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
     );
     controller.dispose();
-    if (result == null) return;
-    HapticService.select();
-    await ref.read(devFlagsProvider.notifier).setDevAuthIdToken(result);
+    if (result != null) HapticService.select();
+    return result;
   }
 
   Future<void> _selectFluidScheme(BuildContext context, WidgetRef ref) async {

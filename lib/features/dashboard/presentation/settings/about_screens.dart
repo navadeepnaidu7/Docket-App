@@ -111,85 +111,88 @@ class AboutDocketScreen extends StatelessWidget {
   const AboutDocketScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    final bool isDark = theme.brightness == Brightness.dark;
-    final Color ink = theme.colorScheme.onSurface;
-    final Color muted = ink.withValues(alpha: isDark ? 0.45 : 0.55);
-    final Color surface = isDark
-        ? const Color(0xFF16161A)
-        : theme.colorScheme.surface;
-    final Color borderColor = ink.withValues(alpha: isDark ? 0.08 : 0.06);
-    final Color bg = isDark
-        ? const Color(0xFF0A0A0D)
-        : theme.scaffoldBackgroundColor;
-
-    return Scaffold(
-      backgroundColor: bg,
-      body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 4, 16, 0),
-              child: IconButton(
-                icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
-                onPressed: () => Navigator.of(context).pop(),
-              ),
-            ),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-                children: [
-                  Text(
-                    'Docket',
-                    style: AppFonts.ui(
-                      fontSize: 28,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -0.5,
-                      color: ink,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Version $kAppVersion',
-                    style: theme.textTheme.bodyMedium?.copyWith(color: muted),
-                  ),
-                  const SizedBox(height: 20),
-                  SettingsCard(
-                    surface: surface,
-                    borderColor: borderColor,
-                    isDark: isDark,
-                    padding: const EdgeInsets.all(20),
-                    child: Text(
-                      'A local-first wallet for passports, IDs, and passes.\n\n'
-                      'Built with Flutter and Riverpod.\n\n'
-                      'ID card icon by haritselarif on the Noun Project (CC BY 3.0).',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: muted,
-                        height: 1.5,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  Center(
-                    child: Text(
-                      '© 2026 Docket',
-                      style: theme.textTheme.labelSmall?.copyWith(color: muted),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => const _AboutPage(
+    title: 'Docket',
+    subtitle: 'Version $kAppVersion',
+    body:
+        'A local-first wallet for passports, IDs, and passes.\n\n'
+        'Built with Flutter and Riverpod.\n\n'
+        'ID card icon by haritselarif on the Noun Project (CC BY 3.0).',
+    footer: '© 2026 Docket',
+  );
 }
 
 class AboutDeveloperScreen extends StatelessWidget {
   const AboutDeveloperScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) => _AboutPage(
+    title: 'Developer',
+    subtitle: kDeveloperDisplayName,
+    body:
+        'Hi — I\'m $kDeveloperDisplayName, the developer behind Docket.\n\n'
+        'Docket is a personal project focused on a polished, '
+        'local-first digital wallet experience for documents and '
+        'passes. Feedback and ideas are always welcome.',
+    links: <Widget>[
+      SettingsLinkRow(
+        icon: Icons.language_rounded,
+        iconColor: const Color(0xFF2F6FED),
+        title: 'Website',
+        subtitle: 'navadeepnaidu.com',
+        onTap: () => openDeveloperLink(context, kDeveloperWebsiteUrl),
+      ),
+      const SettingsDivider(),
+      SettingsLinkRow(
+        icon: Icons.article_outlined,
+        iconColor: const Color(0xFFE07A2F),
+        title: 'Blog',
+        subtitle: 'blog.navadeepnaidu.com',
+        onTap: () => openDeveloperLink(context, kDeveloperBlogUrl),
+      ),
+      const SettingsDivider(),
+      SettingsLinkRow(
+        icon: Icons.code_rounded,
+        iconColor: const Color(0xFF6E7681),
+        title: 'GitHub',
+        subtitle: 'github.com/navadeepnaidu7',
+        onTap: () => openDeveloperLink(context, kDeveloperGithubUrl),
+      ),
+      const SettingsDivider(),
+      SettingsLinkRow(
+        icon: Icons.alternate_email_rounded,
+        iconColor: const Color(0xFF1DA1F2),
+        title: 'X',
+        subtitle: '@navadeep_naidu7',
+        onTap: () => openDeveloperLink(context, kDeveloperXUrl),
+      ),
+      const SettingsDivider(),
+      SettingsLinkRow(
+        icon: Icons.mail_outline_rounded,
+        iconColor: const Color(0xFF8E8E93),
+        title: 'Mail to developer',
+        subtitle: kDeveloperEmail,
+        onTap: () => mailToDeveloper(context),
+      ),
+    ],
+  );
+}
+
+/// A back button over a title, a card of text, then links or a closing line.
+class _AboutPage extends StatelessWidget {
+  const _AboutPage({
+    required this.title,
+    required this.subtitle,
+    required this.body,
+    this.links,
+    this.footer,
+  });
+
+  final String title;
+  final String subtitle;
+  final String body;
+  final List<Widget>? links;
+  final String? footer;
 
   @override
   Widget build(BuildContext context) {
@@ -223,7 +226,7 @@ class AboutDeveloperScreen extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
                 children: <Widget>[
                   Text(
-                    'Developer',
+                    title,
                     style: AppFonts.ui(
                       fontSize: 28,
                       fontWeight: FontWeight.w700,
@@ -233,7 +236,7 @@ class AboutDeveloperScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    kDeveloperDisplayName,
+                    subtitle,
                     style: theme.textTheme.bodyMedium?.copyWith(color: muted),
                   ),
                   const SizedBox(height: 20),
@@ -243,66 +246,33 @@ class AboutDeveloperScreen extends StatelessWidget {
                     isDark: isDark,
                     padding: const EdgeInsets.all(20),
                     child: Text(
-                      'Hi — I\'m $kDeveloperDisplayName, the developer behind Docket.\n\n'
-                      'Docket is a personal project focused on a polished, '
-                      'local-first digital wallet experience for documents and '
-                      'passes. Feedback and ideas are always welcome.',
+                      body,
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: muted,
                         height: 1.5,
                       ),
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  SettingsCard(
-                    surface: surface,
-                    borderColor: borderColor,
-                    isDark: isDark,
-                    children: <Widget>[
-                      SettingsLinkRow(
-                        icon: Icons.language_rounded,
-                        iconColor: const Color(0xFF2F6FED),
-                        title: 'Website',
-                        subtitle: 'navadeepnaidu.com',
-                        onTap: () =>
-                            openDeveloperLink(context, kDeveloperWebsiteUrl),
+                  if (links != null) ...<Widget>[
+                    const SizedBox(height: 12),
+                    SettingsCard(
+                      surface: surface,
+                      borderColor: borderColor,
+                      isDark: isDark,
+                      children: links,
+                    ),
+                  ],
+                  if (footer != null) ...<Widget>[
+                    const SizedBox(height: 24),
+                    Center(
+                      child: Text(
+                        footer!,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: muted,
+                        ),
                       ),
-                      const SettingsDivider(),
-                      SettingsLinkRow(
-                        icon: Icons.article_outlined,
-                        iconColor: const Color(0xFFE07A2F),
-                        title: 'Blog',
-                        subtitle: 'blog.navadeepnaidu.com',
-                        onTap: () =>
-                            openDeveloperLink(context, kDeveloperBlogUrl),
-                      ),
-                      const SettingsDivider(),
-                      SettingsLinkRow(
-                        icon: Icons.code_rounded,
-                        iconColor: const Color(0xFF6E7681),
-                        title: 'GitHub',
-                        subtitle: 'github.com/navadeepnaidu7',
-                        onTap: () =>
-                            openDeveloperLink(context, kDeveloperGithubUrl),
-                      ),
-                      const SettingsDivider(),
-                      SettingsLinkRow(
-                        icon: Icons.alternate_email_rounded,
-                        iconColor: const Color(0xFF1DA1F2),
-                        title: 'X',
-                        subtitle: '@navadeep_naidu7',
-                        onTap: () => openDeveloperLink(context, kDeveloperXUrl),
-                      ),
-                      const SettingsDivider(),
-                      SettingsLinkRow(
-                        icon: Icons.mail_outline_rounded,
-                        iconColor: const Color(0xFF8E8E93),
-                        title: 'Mail to developer',
-                        subtitle: kDeveloperEmail,
-                        onTap: () => mailToDeveloper(context),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ],
               ),
             ),

@@ -31,7 +31,6 @@ class MovieTicketFace extends StatelessWidget {
     required this.density,
     this.useBrandColors = false,
     this.artworkBlend = false,
-    this.widthFactor,
     this.onOpenCodes,
   });
 
@@ -44,9 +43,6 @@ class MovieTicketFace extends StatelessWidget {
   /// Experimental artwork treatment for wallet and expanded views. Share keeps
   /// the classic face because its caller leaves this disabled.
   final bool artworkBlend;
-
-  /// Optional width shrink vs parent (glance only).
-  final double? widthFactor;
 
   /// Detail only — opens fullscreen QR/barcode viewer.
   final VoidCallback? onOpenCodes;
@@ -79,7 +75,6 @@ class MovieTicketFace extends StatelessWidget {
     );
     final double notchFromBottom =
         footerHeight + (MovieTicketMetrics.tearHeight * scale) / 2;
-    final double factor = widthFactor ?? (_isGlance ? 0.94 : 1.0);
 
     final Widget ticket = Container(
       decoration: BoxDecoration(
@@ -111,10 +106,10 @@ class MovieTicketFace extends StatelessWidget {
     );
 
     final Widget cachedTicket = blend ? RepaintBoundary(child: ticket) : ticket;
-    if (factor >= 0.999) return cachedTicket;
+    if (!_isGlance) return cachedTicket;
 
     return Align(
-      child: FractionallySizedBox(widthFactor: factor, child: cachedTicket),
+      child: FractionallySizedBox(widthFactor: 0.94, child: cachedTicket),
     );
   }
 }

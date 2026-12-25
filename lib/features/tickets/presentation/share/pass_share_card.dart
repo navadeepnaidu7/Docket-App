@@ -3,18 +3,9 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../../core/wallet/wallet_card_metrics.dart';
-import '../../domain/bus_pass_models.dart';
-import '../../domain/movie_pass_models.dart';
 import '../../domain/pass_catalog.dart';
 import '../../domain/pass_share_summary.dart';
-import '../../domain/ticket_models.dart';
-import '../bus/bus_pass_theme.dart';
-import '../bus/bus_ticket_face.dart';
-import '../flight/flight_pass_theme.dart';
-import '../flight/flight_ticket_face.dart';
-import '../movie/movie_ticket_face.dart';
-import '../train/train_pass_theme.dart';
-import '../train/train_ticket_face.dart';
+import '../pass_card.dart';
 
 /// The thing that gets rasterised when a pass is shared or saved.
 ///
@@ -130,38 +121,13 @@ class PassShareCard extends StatelessWidget {
   /// rather than in the drained palette — a shared image is a record of the
   /// booking, and the wallet's "this one is spent" tint is wallet chrome.
   /// `onOpenCodes` stays null throughout: nothing in a PNG is tappable.
+  ///
+  /// Glance density also selects the transparent movie title logo over the full
+  /// one-sheet poster (`_HeroBand`, docs/features/movie-logo-glance.md). The
+  /// logo is legible at this size and keeps the exported PNG a fraction of what
+  /// a 2:3 poster would cost.
   Widget _face() {
-    final (Size canvas, Widget face) = switch (item) {
-      TrainPassItem(:final TrainPass ticket) => (
-        TrainPassMetrics.canvas,
-        TrainTicketFace(
-          ticket: ticket,
-          density: TrainTicketDensity.glance,
-          useBrandColors: true,
-        ),
-      ),
-      BusPassItem(:final BusPass pass) => (
-        BusPassMetrics.canvas,
-        BusTicketFace(pass: pass, useBrandColors: true),
-      ),
-      FlightPassItem(:final pass) => (
-        FlightPassMetrics.canvas,
-        FlightTicketFace(pass: pass, useBrandColors: true),
-      ),
-      // Glance density is also what selects the transparent title logo over the
-      // full one-sheet poster (`_HeroBand`, docs/features/movie-logo-glance.md).
-      // The logo is legible at this size and keeps the exported PNG a fraction
-      // of what a 2:3 poster would cost.
-      MoviePassItem(:final MoviePass pass) => (
-        WalletCardMetrics.ticketCanvas,
-        MovieTicketFace(
-          pass: pass,
-          density: MovieTicketDensity.glance,
-          useBrandColors: true,
-        ),
-      ),
-    };
-
+    final (:Size canvas, :Widget face) = passFace(item, useBrandColors: true);
     return SizedBox(
       width: _faceWidth,
       height: _faceWidth * canvas.height / canvas.width,

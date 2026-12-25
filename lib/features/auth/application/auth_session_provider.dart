@@ -170,7 +170,9 @@ final authSessionProvider = Provider<AuthSession>((Ref ref) {
     authControllerProvider.select((AuthControllerState s) => s.session),
   );
   if (real.isSignedIn) return real;
-  final bool mockSignedIn = ref.watch(devFlagsProvider).mockSignedIn;
+  final bool mockSignedIn = ref.watch(
+    devFlagsProvider.select((flags) => flags.mockSignedIn),
+  );
   if (mockSignedIn && DevConfig.allowRuntimeOverrides) {
     return AuthSession.demo;
   }

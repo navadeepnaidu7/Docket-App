@@ -37,12 +37,10 @@ class ScanMorphController extends ChangeNotifier {
   bool _extractionReady = true;
   bool _markedReadyExplicitly = false;
   double? _scrubProgress;
-  int _runVersion = 0;
 
   ScanMorphPhase get phase => _phase;
   bool get extractionReady => _extractionReady;
   double? get scrubProgress => _scrubProgress;
-  int get runVersion => _runVersion;
 
   VoidCallback? _onTriggerCapture;
   VoidCallback? _onExtractionReady;
@@ -83,7 +81,6 @@ class ScanMorphController extends ChangeNotifier {
     _scrubProgress = null;
     _markedReadyExplicitly = false;
     _extractionReady = !waitForExternalReady;
-    _runVersion++;
     _onTriggerCapture?.call();
     notifyListeners();
   }
@@ -103,7 +100,6 @@ class ScanMorphController extends ChangeNotifier {
     _scrubProgress = null;
     _markedReadyExplicitly = false;
     _extractionReady = true;
-    _runVersion++;
     _onReset?.call(autoCapture: autoCapture);
     notifyListeners();
   }
@@ -113,7 +109,6 @@ class ScanMorphController extends ChangeNotifier {
     _scrubProgress = null;
     _markedReadyExplicitly = false;
     _extractionReady = !waitForExternalReady;
-    _runVersion++;
     _onReplayFromCapture?.call();
     notifyListeners();
   }

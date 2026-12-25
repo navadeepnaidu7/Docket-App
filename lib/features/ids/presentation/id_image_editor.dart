@@ -79,7 +79,7 @@ class _IdImageEditorState extends State<IdImageEditor> {
     }
     setState(() => _busy = true);
     try {
-      final result = await compute(rectifyIdImage, (_bytes, _corners));
+      final result = await rectifyIdImage((_bytes, _corners));
       if (mounted) Navigator.of(context).pop(result);
     } catch (_) {
       if (mounted) {

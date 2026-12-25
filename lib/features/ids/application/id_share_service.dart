@@ -4,9 +4,9 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:pdf/pdf.dart';
-import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
+
+import 'jpeg_pdf_writer.dart';
 
 class IdShareArtifact {
   const IdShareArtifact.text(this.text)
@@ -84,26 +84,4 @@ class IdShareService {
 /// Only raster images enter the new PDF. No original text layers, annotations,
 /// embedded files, document metadata or recoverable covered text are copied.
 Future<Uint8List> buildRedactedPdf(List<Uint8List> pages) =>
-    compute(_encodePdf, pages);
-
-Future<Uint8List> _encodePdf(List<Uint8List> pages) async {
-  final document = pw.Document();
-  for (final bytes in pages) {
-    final image = pw.MemoryImage(bytes);
-    final ratio = image.width! / image.height!;
-    final format = PdfPageFormat(595, 595 / ratio, marginAll: 0);
-    document.addPage(
-      pw.Page(
-        pageFormat: format,
-        margin: pw.EdgeInsets.zero,
-        build: (_) => pw.Image(
-          image,
-          fit: pw.BoxFit.fill,
-          width: format.width,
-          height: format.height,
-        ),
-      ),
-    );
-  }
-  return document.save();
-}
+    compute(writeJpegPdf, pages);

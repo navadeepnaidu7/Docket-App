@@ -10,6 +10,7 @@ import '../../../core/haptics/haptic_service.dart';
 import '../../../core/haptics/haptics_provider.dart';
 import '../../../core/storage/persisted_preference.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../shared/widgets/cupertino_confirm.dart';
 import '../../../shared/widgets/shining_action_label.dart';
 import '../../cards/application/payment_card_stack_provider.dart';
 import '../../ids/application/id_list_provider.dart';
@@ -423,25 +424,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 }
 
 Future<void> _confirmSignOut(BuildContext context, WidgetRef ref) async {
-  final bool? confirmed = await showCupertinoModalPopup<bool>(
-    context: context,
-    builder: (BuildContext ctx) => CupertinoActionSheet(
-      title: const Text('Sign out of Docket?'),
-      message: const Text('You can sign back in anytime from the wallet card.'),
-      actions: <CupertinoActionSheetAction>[
-        CupertinoActionSheetAction(
-          isDestructiveAction: true,
-          onPressed: () => Navigator.of(ctx).pop(true),
-          child: const Text('Sign out'),
-        ),
-      ],
-      cancelButton: CupertinoActionSheetAction(
-        onPressed: () => Navigator.of(ctx).pop(false),
-        child: const Text('Cancel'),
-      ),
-    ),
+  final bool confirmed = await showCupertinoConfirmSheet(
+    context,
+    title: 'Sign out of Docket?',
+    message: 'You can sign back in anytime from the wallet card.',
+    action: 'Sign out',
   );
-  if (confirmed != true) return;
+  if (!confirmed) return;
   await ref.read(authControllerProvider.notifier).signOut();
 }
 

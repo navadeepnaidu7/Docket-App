@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
@@ -10,6 +9,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/haptics/haptic_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../shared/widgets/bounce_tap.dart';
+import '../../../../shared/widgets/blur_resolve.dart';
 import 'graphite_account.dart';
 import 'graphite_brands.dart';
 import 'graphite_kit.dart';
@@ -430,7 +430,7 @@ class _GraphiteOnboardingState extends State<GraphiteOnboarding>
                                   if (distance >= 0.5) {
                                     return const SizedBox.shrink();
                                   }
-                                  return _Resolve(
+                                  return BlurResolve(
                                     amount:
                                         1 -
                                         GraphiteMotion.smoothstep(
@@ -478,42 +478,6 @@ class _GraphiteOnboardingState extends State<GraphiteOnboarding>
   }
 }
 
-/// Fade, blur and a short rise.
-class _Resolve extends StatelessWidget {
-  const _Resolve({
-    required this.amount,
-    required this.child,
-    this.rise = 10,
-    this.sigma = 9,
-  });
-
-  final double amount;
-  final double rise;
-  final double sigma;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final double a = amount.clamp(0.0, 1.0);
-    final double blur = (1 - a) * sigma;
-    return Opacity(
-      opacity: a,
-      child: Transform.translate(
-        offset: Offset(0, (1 - a) * rise),
-        child: ImageFiltered(
-          enabled: blur > 0.1,
-          imageFilter: ui.ImageFilter.blur(
-            sigmaX: blur,
-            sigmaY: blur,
-            tileMode: TileMode.decal,
-          ),
-          child: child,
-        ),
-      ),
-    );
-  }
-}
-
 class _Entrance extends StatelessWidget {
   const _Entrance({
     required this.animation,
@@ -530,7 +494,7 @@ class _Entrance extends StatelessWidget {
     return AnimatedBuilder(
       animation: animation,
       child: child,
-      builder: (_, Widget? child) => _Resolve(
+      builder: (_, Widget? child) => BlurResolve(
         amount: GraphiteMotion.at(animation.value, begin, 1 - begin),
         child: child!,
       ),
@@ -578,7 +542,7 @@ class _Copy extends StatelessWidget {
         excluding: d.abs() > 0.5,
         child: SingleChildScrollView(
           physics: const ClampingScrollPhysics(),
-          child: _Resolve(
+          child: BlurResolve(
             amount: near * GraphiteMotion.at(reveal.value, 0.25, 0.65),
             rise: d >= 0 ? 16 : -16,
             child: Column(
@@ -751,7 +715,7 @@ class _Completion extends StatelessWidget {
     Widget actions(double title, double button) => Column(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        _Resolve(
+        BlurResolve(
           amount: title,
           rise: frame.reduceMotion ? 0 : 12,
           child: heading,
@@ -850,7 +814,7 @@ class _EnterButton extends StatelessWidget {
             Positioned.fill(
               left: 18,
               right: 50,
-              child: _Resolve(
+              child: BlurResolve(
                 amount: label,
                 rise: 0,
                 sigma: 5,
@@ -956,7 +920,7 @@ class _Controls extends StatelessWidget {
               row,
             );
 
-            return _Resolve(
+            return BlurResolve(
               amount: GraphiteMotion.smoothstep(0.5, 0.97, distance),
               rise: frame.reduceMotion ? 0 : 10,
               child: Stack(
@@ -1011,7 +975,7 @@ class _Label extends StatelessWidget {
   Widget build(BuildContext context) {
     return ExcludeSemantics(
       excluding: weight < 0.5,
-      child: _Resolve(
+      child: BlurResolve(
         amount: GraphiteMotion.smoothstep(0.2, 0.78, weight),
         rise: 0,
         sigma: 5,

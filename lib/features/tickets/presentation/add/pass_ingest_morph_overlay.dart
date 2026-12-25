@@ -18,10 +18,7 @@ import '../../application/pass_ingest_controller.dart';
 import '../../application/pass_ingest_service.dart';
 import '../../domain/pass_catalog.dart';
 import '../../domain/pass_status.dart';
-import '../bus/bus_ticket_face.dart';
-import '../flight/flight_ticket_face.dart';
-import '../movie/movie_ticket_face.dart';
-import '../train/train_ticket_face.dart';
+import '../pass_card.dart';
 import 'pass_ingest_particle_card.dart';
 
 /// Whether [state] should be presented via the full-bleed cinematic document
@@ -404,55 +401,21 @@ class _PassIngestMorphOverlayState extends State<PassIngestMorphOverlay> {
   Widget _buildPassFace(WalletPassItem item, {required bool isLight}) {
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
-        return switch (item) {
-          TrainPassItem(:final ticket) => _scaledCanvas(
-            constraints: constraints,
-            aspect: WalletCardMetrics.trainAspect,
-            designSize: WalletCardMetrics.trainCanvas,
-            child: TrainTicketFace(
-              ticket: ticket,
-              density: TrainTicketDensity.glance,
-              showShadow: isLight,
-            ),
-          ),
-          MoviePassItem(:final pass) => _scaledCanvas(
-            constraints: constraints,
-            aspect: WalletCardMetrics.ticketAspect,
-            designSize: WalletCardMetrics.ticketCanvas,
-            child: MovieTicketFace(
-              pass: pass,
-              density: MovieTicketDensity.glance,
-              artworkBlend: widget.artworkBlend,
-            ),
-          ),
-          BusPassItem(:final pass) => _scaledCanvas(
-            constraints: constraints,
-            aspect: WalletCardMetrics.trainAspect,
-            designSize: WalletCardMetrics.trainCanvas,
-            child: BusTicketFace(pass: pass),
-          ),
-          FlightPassItem(:final pass) => _scaledCanvas(
-            constraints: constraints,
-            aspect: WalletCardMetrics.trainAspect,
-            designSize: WalletCardMetrics.trainCanvas,
-            child: FlightTicketFace(pass: pass),
-          ),
-        };
+        final (:Size canvas, :Widget face) = passFace(
+          item,
+          showShadow: isLight || item is! TrainPassItem,
+          artworkBlend: widget.artworkBlend,
+        );
+        final Size card = WalletCardMetrics.resolve(
+          constraints,
+          canvas.width / canvas.height,
+        );
+        return SizedBox(
+          width: card.width,
+          height: card.height,
+          child: WalletCardCanvas(designSize: canvas, child: face),
+        );
       },
-    );
-  }
-
-  Widget _scaledCanvas({
-    required BoxConstraints constraints,
-    required double aspect,
-    required Size designSize,
-    required Widget child,
-  }) {
-    final Size card = WalletCardMetrics.resolve(constraints, aspect);
-    return SizedBox(
-      width: card.width,
-      height: card.height,
-      child: WalletCardCanvas(designSize: designSize, child: child),
     );
   }
 }

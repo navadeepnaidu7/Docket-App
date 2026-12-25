@@ -15,14 +15,9 @@ import '../../domain/movie_pass_models.dart';
 import '../../domain/pass_activity_date.dart';
 import '../../domain/pass_catalog.dart';
 import '../../domain/pass_history_category.dart';
-import '../bus/bus_pass_detail_screen.dart';
-import '../bus/bus_ticket_face.dart';
-import '../flight/flight_pass_detail_screen.dart';
-import '../flight/flight_ticket_face.dart';
 import '../movie/movie_brand_style.dart';
-import '../movie_pass_detail_screen.dart';
-import '../ticket_detail_screen.dart';
-import '../train/train_ticket_face.dart';
+import '../open_pass.dart';
+import '../pass_card.dart';
 import 'movie_poster_art.dart';
 
 /// A tactile archive browser: one continuously moving, overlapping card deck.
@@ -345,37 +340,12 @@ class ArchivePassDeckState extends State<ArchivePassDeck>
 
   void _open(WalletPassItem item) {
     HapticService.confirm();
-    final NavigatorState root = Navigator.of(context, rootNavigator: true);
-    switch (item) {
-      case TrainPassItem(:final ticket):
-        root.push(
-          MaterialPageRoute<void>(
-            fullscreenDialog: true,
-            builder: (_) => TicketDetailScreen(ticket: ticket),
-          ),
-        );
-      case MoviePassItem(:final pass):
-        root.push(
-          MaterialPageRoute<void>(
-            fullscreenDialog: true,
-            builder: (_) => MoviePassDetailScreen(pass: pass),
-          ),
-        );
-      case BusPassItem(:final pass):
-        root.push(
-          MaterialPageRoute<void>(
-            fullscreenDialog: true,
-            builder: (_) => BusPassDetailScreen(pass: pass),
-          ),
-        );
-      case FlightPassItem(:final pass):
-        root.push(
-          MaterialPageRoute<void>(
-            fullscreenDialog: true,
-            builder: (_) => FlightPassDetailScreen(pass: pass),
-          ),
-        );
-    }
+    Navigator.of(context, rootNavigator: true).push(
+      MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (_) => passDetailScreen(item),
+      ),
+    );
   }
 
   @override
@@ -673,35 +643,16 @@ class _ArchiveCardFace extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (item case MoviePassItem(:final pass)) {
+      return _MovieArchiveCard(pass: pass);
+    }
     // Archive keeps the original artwork palette without changing pass status.
-    return switch (item) {
-      TrainPassItem(:final ticket) => WalletCardCanvas(
-        designSize: WalletCardMetrics.trainCanvas,
-        child: TrainTicketFace(
-          ticket: ticket,
-          density: TrainTicketDensity.glance,
-          useBrandColors: true,
-          showShadow: false,
-        ),
-      ),
-      MoviePassItem(:final pass) => _MovieArchiveCard(pass: pass),
-      BusPassItem(:final pass) => WalletCardCanvas(
-        designSize: WalletCardMetrics.trainCanvas,
-        child: BusTicketFace(
-          pass: pass,
-          useBrandColors: true,
-          showShadow: false,
-        ),
-      ),
-      FlightPassItem(:final pass) => WalletCardCanvas(
-        designSize: WalletCardMetrics.trainCanvas,
-        child: FlightTicketFace(
-          pass: pass,
-          useBrandColors: true,
-          showShadow: false,
-        ),
-      ),
-    };
+    final (:Size canvas, :Widget face) = passFace(
+      item,
+      useBrandColors: true,
+      showShadow: false,
+    );
+    return WalletCardCanvas(designSize: canvas, child: face);
   }
 }
 

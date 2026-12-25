@@ -66,6 +66,24 @@ void _ensureTimeZones() {
 }
 
 class PluginNotificationGateway implements NotificationGateway {
+  static const _channels = [
+    AndroidNotificationChannel(
+      'trip_reminders',
+      'Trip reminders',
+      importance: Importance.high,
+    ),
+    AndroidNotificationChannel(
+      'booking_updates',
+      'Booking updates',
+      importance: Importance.high,
+    ),
+    AndroidNotificationChannel(
+      'journey_live',
+      'Live journey',
+      importance: Importance.defaultImportance,
+    ),
+  ];
+
   final _local = FlutterLocalNotificationsPlugin();
   final _taps = StreamController<String>.broadcast();
   final _foreground = StreamController<PushNotice>.broadcast();
@@ -97,23 +115,7 @@ class PluginNotificationGateway implements NotificationGateway {
       ),
       onDidReceiveNotificationResponse: (response) => _tap(response.payload),
     );
-    for (final channel in const [
-      AndroidNotificationChannel(
-        'trip_reminders',
-        'Trip reminders',
-        importance: Importance.high,
-      ),
-      AndroidNotificationChannel(
-        'booking_updates',
-        'Booking updates',
-        importance: Importance.high,
-      ),
-      AndroidNotificationChannel(
-        'journey_live',
-        'Live journey',
-        importance: Importance.defaultImportance,
-      ),
-    ]) {
+    for (final channel in _channels) {
       await _android?.createNotificationChannel(channel);
     }
     final launch = await _local.getNotificationAppLaunchDetails();
@@ -177,26 +179,23 @@ class PluginNotificationGateway implements NotificationGateway {
   @override
   Future<List<int>> pendingIds() async =>
       (await _local.pendingNotificationRequests()).map((p) => p.id).toList();
-  NotificationDetails _details(String channel, {String? tag}) =>
-      NotificationDetails(
-        android: AndroidNotificationDetails(
-          channel,
-          switch (channel) {
-            'trip_reminders' => 'Trip reminders',
-            'journey_live' => 'Live journey',
-            _ => 'Booking updates',
-          },
-          icon: 'ic_notification',
-          importance: channel == 'journey_live'
-              ? Importance.defaultImportance
-              : Importance.high,
-          priority: channel == 'journey_live'
-              ? Priority.defaultPriority
-              : Priority.high,
-          visibility: NotificationVisibility.private,
-          tag: tag,
-        ),
-      );
+  NotificationDetails _details(String id, {String? tag}) {
+    final channel = _channels.firstWhere((c) => c.id == id);
+    return NotificationDetails(
+      android: AndroidNotificationDetails(
+        channel.id,
+        channel.name,
+        icon: 'ic_notification',
+        importance: channel.importance,
+        priority: channel.importance == Importance.high
+            ? Priority.high
+            : Priority.defaultPriority,
+        visibility: NotificationVisibility.private,
+        tag: tag,
+      ),
+    );
+  }
+
   @override
   Future<void> schedule(PlannedReminder r, tz.Location zone) =>
       _local.zonedSchedule(

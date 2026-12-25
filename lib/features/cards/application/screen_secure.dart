@@ -34,8 +34,4 @@ class ScreenSecure {
       });
     } catch (_) {}
   }
-
-  static void resetForTest() {
-    _depth = 0;
-  }
 }

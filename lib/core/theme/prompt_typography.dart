@@ -48,14 +48,6 @@ extension PromptTypography on TextTheme {
         letterSpacing: 1.2,
       );
 
-  /// Small label sitting above an input.
-  TextStyle promptFieldLabel(ColorScheme scheme) =>
-      (bodySmall ?? const TextStyle()).copyWith(
-        fontSize: 13,
-        fontWeight: FontWeight.w500,
-        color: AppTokens.tertiaryLabel(scheme),
-      );
-
   /// Inline validation message, attached to the field that caused it.
   TextStyle get promptError => (bodySmall ?? const TextStyle()).copyWith(
         fontSize: 13,

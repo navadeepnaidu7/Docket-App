@@ -1,4 +1,3 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -8,6 +7,7 @@ import '../../../../core/assets/app_assets.dart';
 import '../../../../core/haptics/haptic_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/wallet/wallet_items.dart';
+import '../../../../shared/widgets/cupertino_confirm.dart';
 import '../../../../shared/widgets/docket_button.dart';
 import '../../../../shared/widgets/line_icon.dart';
 import '../../../../shared/widgets/wallet_empty_state.dart';
@@ -39,44 +39,17 @@ class TrashView extends ConsumerStatefulWidget {
 class _TrashViewState extends ConsumerState<TrashView> {
   bool _emptying = false;
 
-  Future<bool> _confirm(
-    BuildContext context, {
-    required String title,
-    required String body,
-    required String action,
-  }) async {
-    HapticService.destructive();
-    final bool? ok = await showCupertinoDialog<bool>(
-      context: context,
-      builder: (BuildContext ctx) => CupertinoAlertDialog(
-        title: Text(title),
-        content: Text(body),
-        actions: <Widget>[
-          CupertinoDialogAction(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          CupertinoDialogAction(
-            isDestructiveAction: true,
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(action),
-          ),
-        ],
-      ),
-    );
-    return ok ?? false;
-  }
-
   Future<void> _deleteForGood(
     BuildContext context,
     WidgetRef ref,
     Object item,
   ) async {
     if (_emptying) return;
-    final bool ok = await _confirm(
+    HapticService.destructive();
+    final bool ok = await showCupertinoConfirmDialog(
       context,
       title: 'Delete for good?',
-      body:
+      message:
           '${WalletRowMeta.of(item).title} will be erased from this device. '
           'This cannot be undone.',
       action: 'Delete',
@@ -119,41 +92,24 @@ class _TrashViewState extends ConsumerState<TrashView> {
   ) async {
     if (_emptying) return;
     HapticService.select();
+    String message = '${WalletRowMeta.of(item).title} is back in your wallet';
+    Duration duration = const Duration(seconds: 2);
     try {
       await ref.read(trashProvider.notifier).restoreItem(item, ref);
-    } on DuplicateCardException {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          const SnackBar(
-            content: Text('This card is already in your wallet.'),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      return;
-    } catch (_) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          const SnackBar(
-            content: Text('Could not restore this document.'),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      return;
+    } catch (error) {
+      message = error is DuplicateCardException
+          ? 'This card is already in your wallet.'
+          : 'Could not restore this document.';
+      duration = const Duration(seconds: 4);
     }
     if (!context.mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
-          content: Text(
-            '${WalletRowMeta.of(item).title} is back in your wallet',
-          ),
+          content: Text(message),
           behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 2),
+          duration: duration,
         ),
       );
   }

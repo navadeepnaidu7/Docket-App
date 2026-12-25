@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../async/serial_queue.dart';
+
 /// A setting that starts at a default, then adopts its stored value.
 ///
 /// A change made before the stored value arrives wins: [_load] never replaces
@@ -13,7 +15,7 @@ abstract class PersistedPreferenceNotifier<T> extends StateNotifier<T> {
 
   final String key;
   bool _changed = false;
-  Future<void> _writes = Future<void>.value();
+  final SerialQueue _writes = SerialQueue();
 
   /// The stored value, or null to keep the default.
   T? readFrom(SharedPreferences prefs);
@@ -30,12 +32,9 @@ abstract class PersistedPreferenceNotifier<T> extends StateNotifier<T> {
   Future<void> set(T value) {
     _changed = true;
     state = value;
-    final Future<void> write = _writes.then(
-      (_) async => writeTo(await SharedPreferences.getInstance(), value),
+    return _writes.run(
+      () async => writeTo(await SharedPreferences.getInstance(), value),
     );
-    // A failed write reaches its caller but must not block later ones.
-    _writes = write.catchError((Object _) {});
-    return write;
   }
 }
 

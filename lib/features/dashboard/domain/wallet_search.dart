@@ -120,9 +120,10 @@ final class _CompactBuilder {
   }
 
   void _writeUnicodeTail(String tail) {
-    final String lowered = tail
-        .toLowerCase()
-        .replaceAll(WalletSearchEntry._separators, '');
+    final String lowered = tail.toLowerCase().replaceAll(
+      WalletSearchEntry._separators,
+      '',
+    );
     final int n = lowered.length;
     if (n == 0) return;
     _ensure(n);
@@ -281,206 +282,73 @@ class _PassSearchEntry extends WalletSearchEntry {
     switch (item) {
       case MoviePassItem(:final pass):
         b.writeLiteral('movieticket');
-        final bool hasTitle = _hasContent(pass.movieTitle);
-        final bool hasSub = _hasContent(pass.movieSubtitle);
-        final bool hasFmt = _hasContent(pass.format);
-        final bool hasLang = _hasContent(pass.language);
-        final bool hasDate = _hasContent(pass.showDate);
-        final bool hasTime = _hasContent(pass.showTime);
-        final bool hasVenue = _hasContent(pass.cinemaName);
-        final bool hasAddr = _hasContent(pass.cinemaAddress);
-        final bool hasScreen = _hasContent(pass.screen);
-        final String seats = pass.seatListLabel;
-        final bool hasSeats = _hasContent(seats);
-        final bool hasBooking = _hasContent(pass.bookingId);
-        if (hasTitle) b.write(pass.movieTitle);
-        if (hasSub) b.write(pass.movieSubtitle);
-        if (hasFmt && hasLang) {
-          b.write(pass.format);
-          b.writeLiteral('·');
-          b.write(pass.language);
-        } else if (hasFmt) {
-          b.write(pass.format);
-        } else if (hasLang) {
-          b.write(pass.language);
-        }
-        if (hasDate || hasTime) {
-          b.writeLiteral('show:');
-          if (hasDate && hasTime) {
-            b.write(pass.showDate);
-            b.writeLiteral('·');
-            b.write(pass.showTime);
-          } else if (hasDate) {
-            b.write(pass.showDate);
-          } else {
-            b.write(pass.showTime);
-          }
-        }
-        if (hasVenue) {
-          b.writeLiteral('venue:');
-          b.write(pass.cinemaName);
-        }
-        if (hasAddr) {
-          b.writeLiteral('address:');
-          b.write(pass.cinemaAddress);
-        }
-        if (hasScreen) {
-          b.writeLiteral('screen:');
-          b.write(pass.screen);
-        }
-        if (hasSeats) {
-          b.writeLiteral(pass.seatCount == 1 ? 'seat:' : 'seats:');
-          b.write(seats);
-        }
-        if (hasBooking) {
-          b.writeLiteral('bookingid:');
-          b.write(pass.bookingId);
-        }
+        b.write(pass.movieTitle);
+        b.write(pass.movieSubtitle);
+        _writePair(b, '·', pass.format, pass.language);
+        _writeDotField(b, 'show:', pass.showDate, pass.showTime);
+        _writeField(b, 'venue:', pass.cinemaName);
+        _writeField(b, 'address:', pass.cinemaAddress);
+        _writeField(b, 'screen:', pass.screen);
+        _writeField(
+          b,
+          pass.seatCount == 1 ? 'seat:' : 'seats:',
+          pass.seatListLabel,
+        );
+        _writeField(b, 'bookingid:', pass.bookingId);
       case TrainPassItem(:final ticket):
         b.writeLiteral('trainticket');
-        final String title = ticket.trainTitle;
-        if (_hasContent(title)) b.write(title);
-        final bool hasFrom = _hasContent(ticket.fromName);
-        final bool hasTo = _hasContent(ticket.toName);
-        if (hasFrom && hasTo) {
-          b.write(ticket.fromName);
-          b.writeLiteral('to');
-          b.write(ticket.toName);
-        } else if (hasFrom) {
-          b.write(ticket.fromName);
-        } else if (hasTo) {
-          b.write(ticket.toName);
-        }
+        b.write(ticket.trainTitle);
+        _writePair(b, 'to', ticket.fromName, ticket.toName);
         _writeDotField(b, 'depart:', ticket.date, ticket.departTime);
         _writeDotField(b, 'arrive:', ticket.arrivalDate, ticket.arriveTime);
-        if (_hasContent(ticket.ticketClass)) {
-          b.writeLiteral('class:');
-          b.write(ticket.ticketClass);
-        }
-        final String coaches = ticket.coachesListLabel;
-        if (_hasContent(coaches)) {
-          b.writeLiteral('coach:');
-          b.write(coaches);
-        }
-        final String seats = ticket.seatsListLabel;
-        if (_hasContent(seats)) {
-          b.writeLiteral(ticket.passengerCount == 1 ? 'seat:' : 'seats:');
-          b.write(seats);
-        }
-        if (ticket.passengers.isNotEmpty) {
-          var wroteHeader = false;
-          for (final p in ticket.passengers) {
-            if (_hasContent(p.name)) {
-              if (!wroteHeader) {
-                b.writeLiteral(
-                  ticket.passengerCount == 1 ? 'passenger:' : 'passengers:',
-                );
-                wroteHeader = true;
-              } else {
-                b.writeLiteral(',');
-              }
-              b.write(p.name);
-            }
-          }
-        }
-        if (_hasContent(ticket.pnr)) {
-          b.writeLiteral('pnr:');
-          b.write(ticket.pnr);
-        }
-        if (_hasContent(ticket.bookingId)) {
-          b.writeLiteral('bookingid:');
-          b.write(ticket.bookingId);
-        }
+        _writeField(b, 'class:', ticket.ticketClass);
+        _writeField(b, 'coach:', ticket.coachesListLabel);
+        _writeField(
+          b,
+          ticket.passengerCount == 1 ? 'seat:' : 'seats:',
+          ticket.seatsListLabel,
+        );
+        _writeList(
+          b,
+          ticket.passengerCount == 1 ? 'passenger:' : 'passengers:',
+          [for (final p in ticket.passengers) p.name],
+        );
+        _writeField(b, 'pnr:', ticket.pnr);
+        _writeField(b, 'bookingid:', ticket.bookingId);
       case BusPassItem(:final pass):
         b.writeLiteral('busticket');
-        if (_hasContent(pass.operator)) b.write(pass.operator);
-        final String from = pass.resolvedFromCity;
-        final String to = pass.resolvedToCity;
-        final bool hasFrom = _hasContent(from);
-        final bool hasTo = _hasContent(to);
-        if (hasFrom && hasTo) {
-          b.write(from);
-          b.writeLiteral('to');
-          b.write(to);
-        } else if (hasFrom) {
-          b.write(from);
-        } else if (hasTo) {
-          b.write(to);
-        }
+        b.write(pass.operator);
+        _writePair(b, 'to', pass.resolvedFromCity, pass.resolvedToCity);
         _writeDotField(b, 'depart:', pass.date, pass.departTime);
         _writeDotField(b, 'arrive:', pass.arrivalDate, pass.arriveTime);
         final String boarding = _hasContent(pass.boardingPoint)
             ? pass.boardingPoint
             : pass.boardingLocation;
-        if (_hasContent(boarding)) {
-          b.writeLiteral('boarding:');
-          b.write(boarding);
-        }
-        if (_hasContent(pass.dropLocation)) {
-          b.writeLiteral('drop:');
-          b.write(pass.dropLocation);
-        }
-        if (_hasContent(pass.platform)) {
-          b.writeLiteral('bay:');
-          b.write(pass.platform);
-        }
+        _writeField(b, 'boarding:', boarding);
+        _writeField(b, 'drop:', pass.dropLocation);
+        _writeField(b, 'bay:', pass.platform);
         if (_hasContent(pass.seatDetails)) {
           b.writeLiteral('seats:');
           b.write(pass.seatDetails);
-        } else if (pass.passengers.isNotEmpty) {
-          var wroteHeader = false;
-          for (final p in pass.passengers) {
-            if (_hasContent(p.seat)) {
-              if (!wroteHeader) {
-                b.writeLiteral('seats:');
-                wroteHeader = true;
-              } else {
-                b.writeLiteral(',');
-              }
-              b.write(p.seat);
-            }
-          }
+        } else {
+          _writeList(b, 'seats:', [for (final p in pass.passengers) p.seat]);
         }
-        if (pass.passengers.isNotEmpty) {
-          var wroteHeader = false;
-          for (final p in pass.passengers) {
-            if (_hasContent(p.name)) {
-              if (!wroteHeader) {
-                b.writeLiteral(
-                  pass.passengers.length == 1 ? 'passenger:' : 'passengers:',
-                );
-                wroteHeader = true;
-              } else {
-                b.writeLiteral(',');
-              }
-              b.write(p.name);
-            }
-          }
-        }
-        if (_hasContent(pass.fare)) {
-          b.writeLiteral('fare:');
-          b.write(pass.fare);
-        }
-        if (_hasContent(pass.bookingId)) {
-          b.writeLiteral('bookingid:');
-          b.write(pass.bookingId);
-        }
+        _writeList(
+          b,
+          pass.passengers.length == 1 ? 'passenger:' : 'passengers:',
+          [for (final p in pass.passengers) p.name],
+        );
+        _writeField(b, 'fare:', pass.fare);
+        _writeField(b, 'bookingid:', pass.bookingId);
       case FlightPassItem(:final pass):
         b.writeLiteral('boardingpass');
-        _writeDotField(b, null, pass.airline, pass.flightNumber);
-        final String from = pass.origin.displayCity;
-        final String to = pass.destination.displayCity;
-        final bool hasFrom = _hasContent(from);
-        final bool hasTo = _hasContent(to);
-        if (hasFrom && hasTo) {
-          b.write(from);
-          b.writeLiteral('to');
-          b.write(to);
-        } else if (hasFrom) {
-          b.write(from);
-        } else if (hasTo) {
-          b.write(to);
-        }
+        _writePair(b, '·', pass.airline, pass.flightNumber);
+        _writePair(
+          b,
+          'to',
+          pass.origin.displayCity,
+          pass.destination.displayCity,
+        );
         _writeDotField(
           b,
           'depart:',
@@ -493,61 +361,54 @@ class _PassSearchEntry extends WalletSearchEntry {
           FlightFormat.date(pass.arriveAt),
           FlightFormat.time(pass.arriveAt),
         );
-        final String terminal = pass.resolvedDepartTerminal;
-        if (_hasContent(terminal)) {
-          b.writeLiteral('terminal:');
-          b.write(terminal);
-        }
-        final String gate = pass.resolvedGate;
-        if (_hasContent(gate)) {
-          b.writeLiteral('gate:');
-          b.write(gate);
-        }
-        if (_hasContent(pass.seat)) {
-          b.writeLiteral('seat:');
-          b.write(pass.seat);
-        }
-        if (pass.passengers.isNotEmpty) {
-          var wroteHeader = false;
-          for (final p in pass.passengers) {
-            if (_hasContent(p.name)) {
-              if (!wroteHeader) {
-                b.writeLiteral(
-                  pass.passengers.length == 1 ? 'passenger:' : 'passengers:',
-                );
-                wroteHeader = true;
-              } else {
-                b.writeLiteral(',');
-              }
-              b.write(p.name);
-            }
-          }
-        }
-        if (_hasContent(pass.bookingRef)) {
-          b.writeLiteral('pnr:');
-          b.write(pass.bookingRef);
-        }
+        _writeField(b, 'terminal:', pass.resolvedDepartTerminal);
+        _writeField(b, 'gate:', pass.resolvedGate);
+        _writeField(b, 'seat:', pass.seat);
+        _writeList(
+          b,
+          pass.passengers.length == 1 ? 'passenger:' : 'passengers:',
+          [for (final p in pass.passengers) p.name],
+        );
+        _writeField(b, 'pnr:', pass.bookingRef);
     }
+  }
+
+  static void _writeField(_CompactBuilder b, String label, String value) {
+    if (!_hasContent(value)) return;
+    b.writeLiteral(label);
+    b.write(value);
+  }
+
+  /// Both values around [joint], or whichever one is present.
+  static void _writePair(
+    _CompactBuilder b,
+    String joint,
+    String first,
+    String second,
+  ) {
+    b.write(first);
+    if (_hasContent(first) && _hasContent(second)) b.writeLiteral(joint);
+    b.write(second);
   }
 
   static void _writeDotField(
     _CompactBuilder b,
-    String? label,
+    String label,
     String first,
     String second,
   ) {
-    final bool hasA = _hasContent(first);
-    final bool hasB = _hasContent(second);
-    if (!hasA && !hasB) return;
-    if (label != null) b.writeLiteral(label);
-    if (hasA && hasB) {
-      b.write(first);
-      b.writeLiteral('·');
-      b.write(second);
-    } else if (hasA) {
-      b.write(first);
-    } else {
-      b.write(second);
+    if (!_hasContent(first) && !_hasContent(second)) return;
+    b.writeLiteral(label);
+    _writePair(b, '·', first, second);
+  }
+
+  static void _writeList(_CompactBuilder b, String label, List<String> values) {
+    var next = label;
+    for (final value in values) {
+      if (!_hasContent(value)) continue;
+      b.writeLiteral(next);
+      b.write(value);
+      next = ',';
     }
   }
 }
@@ -683,7 +544,8 @@ List<WalletSearchEntry> searchWallet(
     final String compact = entry._compactCache!;
     for (var t = 0; t < termCount; t++) {
       final String term = terms[t];
-      if (term.length == 1 && _CompactBuilder._charBit(term.codeUnitAt(0)) != 0) {
+      if (term.length == 1 &&
+          _CompactBuilder._charBit(term.codeUnitAt(0)) != 0) {
         // Already verified by qCharMask above.
         continue;
       }

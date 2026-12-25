@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -174,96 +175,107 @@ Future<(Uint8List, double)> rasterIdPageJpeg(
   }
 }
 
-Uint8List _encodeRawBgraToJpeg((Uint8List, int, int, int) input) {
-  final (bgra, w, h, quality) = input;
-  final decoded = img.Image.fromBytes(
-    width: w,
-    height: h,
-    bytes: bgra.buffer,
-    bytesOffset: bgra.offsetInBytes,
-    numChannels: 4,
-    order: img.ChannelOrder.bgra,
+Uint8List _encodeRawBgraToJpeg((Uint8List, int, int, int) input) =>
+    _encodeRawToJpeg(input, img.ChannelOrder.bgra);
+
+Uint8List encodeRawRgbaToJpeg((Uint8List, int, int, int) input) =>
+    _encodeRawToJpeg(input, img.ChannelOrder.rgba);
+
+Uint8List _encodeRawToJpeg(
+  (Uint8List, int, int, int) input,
+  img.ChannelOrder order,
+) {
+  final (pixels, w, h, quality) = input;
+  return img.encodeJpg(
+    img.Image.fromBytes(
+      width: w,
+      height: h,
+      bytes: pixels.buffer,
+      bytesOffset: pixels.offsetInBytes,
+      numChannels: 4,
+      order: order,
+    ),
+    quality: quality,
   );
-  return img.encodeJpg(decoded, quality: quality);
 }
 
-Uint8List encodeRawRgbaToJpeg((Uint8List, int, int, int) input) {
-  final (rgba, w, h, quality) = input;
-  final decoded = img.Image.fromBytes(
-    width: w,
-    height: h,
-    bytes: rgba.buffer,
-    bytesOffset: rgba.offsetInBytes,
-    numChannels: 4,
-    order: img.ChannelOrder.rgba,
-  );
-  return img.encodeJpg(decoded, quality: quality);
-}
-
-Future<Uint8List> normaliseIdImage(
-  Uint8List bytes, {
-  int longEdge = 2200,
+/// Decodes the first frame with the platform codec and releases it once [use]
+/// completes. `package:image` is kept for JPEG encoding only: a single call to
+/// one of its decoders links every format it supports into the app.
+Future<T> _withDecodedImage<T>(
+  Uint8List bytes,
+  Future<T> Function(ui.Image image) use, {
+  ui.TargetImageSizeCallback? targetSize,
 }) async {
   final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
   // Let Flutter own the descriptor and buffer lifetime. Disposing the descriptor
   // before getNextFrame completes can invalidate the asynchronous native decode.
   final codec = await ui.instantiateImageCodecWithSize(
     buffer,
-    getTargetSize: (width, height) {
-      if (width <= 0 || height <= 0 || width * height > 100000000) {
-        throw const FormatException(
-          'This image is too large to process. Choose a smaller copy.',
-        );
-      }
-      final scale = math.min(1.0, longEdge / math.max(width, height));
-      return ui.TargetImageSize(
-        width: math.max(1, (width * scale).round()),
-        height: math.max(1, (height * scale).round()),
-      );
-    },
+    getTargetSize: targetSize,
   );
   try {
-    final frame = await codec.getNextFrame();
+    final image = (await codec.getNextFrame()).image;
     try {
-      final ui.Image decoded = frame.image;
-      final int w = decoded.width;
-      final int h = decoded.height;
-      // Fast path: native codec already produced an image within longEdge.
-      // Skips a 1.5-4s pure-Dart PNG decode + resize + re-encode roundtrip.
-      if (math.max(w, h) <= longEdge) {
-        return (await decoded.toByteData(
-          format: ui.ImageByteFormat.png,
-        ))!.buffer.asUint8List();
-      }
-      // Portrait EXIF rotation exceeded longEdge: downscale on GPU directly.
-      final double scale = longEdge / math.max(w, h);
-      final int tw = math.max(1, (w * scale).round());
-      final int th = math.max(1, (h * scale).round());
-      final recorder = ui.PictureRecorder();
-      final canvas = ui.Canvas(recorder);
-      canvas.drawImageRect(
-        decoded,
-        ui.Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()),
-        ui.Rect.fromLTWH(0, 0, tw.toDouble(), th.toDouble()),
-        ui.Paint()..filterQuality = ui.FilterQuality.medium,
-      );
-      final picture = recorder.endRecording();
-      final resized = await picture.toImage(tw, th);
-      picture.dispose();
-      try {
-        return (await resized.toByteData(
-          format: ui.ImageByteFormat.png,
-        ))!.buffer.asUint8List();
-      } finally {
-        resized.dispose();
-      }
+      return await use(image);
     } finally {
-      frame.image.dispose();
+      image.dispose();
     }
   } finally {
     codec.dispose();
   }
 }
+
+Future<Uint8List> _imageBytes(
+  ui.Image image,
+  ui.ImageByteFormat format,
+) async => (await image.toByteData(format: format))!.buffer.asUint8List();
+
+Future<Uint8List> normaliseIdImage(Uint8List bytes, {int longEdge = 2200}) =>
+    _withDecodedImage(
+      bytes,
+      (decoded) async {
+        final int w = decoded.width;
+        final int h = decoded.height;
+        // Fast path: native codec already produced an image within longEdge.
+        // Skips a 1.5-4s pure-Dart PNG decode + resize + re-encode roundtrip.
+        if (math.max(w, h) <= longEdge) {
+          return _imageBytes(decoded, ui.ImageByteFormat.png);
+        }
+        // Portrait EXIF rotation exceeded longEdge: downscale on GPU directly.
+        final double scale = longEdge / math.max(w, h);
+        final int tw = math.max(1, (w * scale).round());
+        final int th = math.max(1, (h * scale).round());
+        final recorder = ui.PictureRecorder();
+        final canvas = ui.Canvas(recorder);
+        canvas.drawImageRect(
+          decoded,
+          ui.Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()),
+          ui.Rect.fromLTWH(0, 0, tw.toDouble(), th.toDouble()),
+          ui.Paint()..filterQuality = ui.FilterQuality.medium,
+        );
+        final picture = recorder.endRecording();
+        final resized = await picture.toImage(tw, th);
+        picture.dispose();
+        try {
+          return await _imageBytes(resized, ui.ImageByteFormat.png);
+        } finally {
+          resized.dispose();
+        }
+      },
+      targetSize: (width, height) {
+        if (width <= 0 || height <= 0 || width * height > 100000000) {
+          throw const FormatException(
+            'This image is too large to process. Choose a smaller copy.',
+          );
+        }
+        final scale = math.min(1.0, longEdge / math.max(width, height));
+        return ui.TargetImageSize(
+          width: math.max(1, (width * scale).round()),
+          height: math.max(1, (height * scale).round()),
+        );
+      },
+    );
 
 /// True when the four normalised corners are untouched identity bounds.
 bool isIdentityRectifyCorners(List<ui.Offset> corners) {
@@ -280,50 +292,91 @@ bool isIdentityRectifyCorners(List<ui.Offset> corners) {
 }
 
 /// Four corners are normalised clockwise: top-left, top-right, bottom-right, bottom-left.
-Uint8List rectifyIdImage((Uint8List, List<ui.Offset>) input) {
-  if (isIdentityRectifyCorners(input.$2)) {
-    return input.$1;
-  }
-  final image = img.decodeImage(input.$1)!;
-  final p = input.$2
-      .map(
-        (v) => img.Point(v.dx * (image.width - 1), v.dy * (image.height - 1)),
-      )
-      .toList();
-  double distance(img.Point a, img.Point b) =>
-      math.sqrt(math.pow(a.x - b.x, 2) + math.pow(a.y - b.y, 2));
-  final width = math
-      .max(distance(p[0], p[1]), distance(p[3], p[2]))
-      .round()
-      .clamp(64, 2200);
-  final height = math
-      .max(distance(p[0], p[3]), distance(p[1], p[2]))
-      .round()
-      .clamp(64, 2200);
-  return img.encodePng(
-    img.copyRectify(
-      image,
-      topLeft: p[0],
-      topRight: p[1],
-      bottomRight: p[2],
-      bottomLeft: p[3],
-      toImage: img.Image(width: width, height: height),
-      interpolation: img.Interpolation.linear,
+///
+/// The platform codec handles both ends of the PNG; only the resampling loop
+/// runs in Dart, off the UI isolate.
+Future<Uint8List> rectifyIdImage((Uint8List, List<ui.Offset>) input) async {
+  final (bytes, corners) = input;
+  if (isIdentityRectifyCorners(corners)) return bytes;
+  final source = await _withDecodedImage(
+    bytes,
+    (image) async => (
+      await _imageBytes(image, ui.ImageByteFormat.rawRgba),
+      image.width,
+      image.height,
+      corners,
     ),
   );
+  final (rgba, width, height) = await compute(_rectifyRgba, source);
+  final decoded = Completer<ui.Image>();
+  ui.decodeImageFromPixels(
+    rgba,
+    width,
+    height,
+    ui.PixelFormat.rgba8888,
+    decoded.complete,
+  );
+  final image = await decoded.future;
+  try {
+    return await _imageBytes(image, ui.ImageByteFormat.png);
+  } finally {
+    image.dispose();
+  }
+}
+
+/// Bilinearly samples the quad between [input]'s corners into an upright image
+/// as large as the quad's longer edges.
+(Uint8List, int, int) _rectifyRgba(
+  (Uint8List, int, int, List<ui.Offset>) input,
+) {
+  final (src, srcW, srcH, corners) = input;
+  final [tl, tr, br, bl] = [
+    for (final c in corners) ui.Offset(c.dx * (srcW - 1), c.dy * (srcH - 1)),
+  ];
+  int edge(ui.Offset a, ui.Offset b) =>
+      math.max(a.distance, b.distance).round().clamp(64, 2200);
+  final width = edge(tr - tl, br - bl);
+  final height = edge(bl - tl, br - tr);
+  final out = Uint8List(width * height * 4);
+  var o = 0;
+  for (var y = 0; y < height; y++) {
+    // Along one output row the source point moves in equal steps.
+    final v = y / (height - 1);
+    final from = tl + (bl - tl) * v;
+    final step = (tr + (br - tr) * v - from) / (width - 1.0);
+    for (var x = 0; x < width; x++) {
+      final sx = (from.dx + step.dx * x).clamp(0.0, srcW - 1.0);
+      final sy = (from.dy + step.dy * x).clamp(0.0, srcH - 1.0);
+      final x0 = sx.toInt();
+      final y0 = sy.toInt();
+      final fx = sx - x0;
+      final fy = sy - y0;
+      final a = (y0 * srcW + x0) * 4;
+      final right = x0 + 1 < srcW ? 4 : 0;
+      final down = y0 + 1 < srcH ? srcW * 4 : 0;
+      for (var c = a; c < a + 4; c++) {
+        final top = src[c] + (src[c + right] - src[c]) * fx;
+        final below = src[c + down];
+        final bottom = below + (src[c + down + right] - below) * fx;
+        out[o++] = (top + (bottom - top) * fy + 0.5).toInt();
+      }
+    }
+  }
+  return (out, width, height);
 }
 
 /// Fast native-codec quality check: decodes directly at <=320px via Skia/Impeller
 /// and computes Laplacian edge energy + glare directly on raw RGBA bytes.
 Future<String> idImageQualityFast(Uint8List bytes) async {
   try {
-    final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
-    final codec = await ui.instantiateImageCodecWithSize(
-      buffer,
-      getTargetSize: (width, height) {
-        if (width <= 0 || height <= 0) {
-          return const ui.TargetImageSize(width: 1, height: 1);
-        }
+    return await _withDecodedImage(
+      bytes,
+      (image) async => _qualityFromRgba(
+        await _imageBytes(image, ui.ImageByteFormat.rawRgba),
+        image.width,
+        image.height,
+      ),
+      targetSize: (width, height) {
         final scale = math.min(1.0, 320.0 / math.max(width, height));
         return ui.TargetImageSize(
           width: math.max(1, (width * scale).round()),
@@ -331,24 +384,8 @@ Future<String> idImageQualityFast(Uint8List bytes) async {
         );
       },
     );
-    try {
-      final frame = await codec.getNextFrame();
-      try {
-        final int w = frame.image.width;
-        final int h = frame.image.height;
-        final raw = await frame.image.toByteData(
-          format: ui.ImageByteFormat.rawRgba,
-        );
-        if (raw == null) return 'Check that all text is readable.';
-        return _qualityFromRgba(raw.buffer.asUint8List(), w, h);
-      } finally {
-        frame.image.dispose();
-      }
-    } finally {
-      codec.dispose();
-    }
   } catch (_) {
-    return compute(idImageQuality, bytes);
+    return 'Check that all text is readable.';
   }
 }
 
@@ -368,7 +405,13 @@ String _qualityFromRgba(Uint8List rgba, int w, int h) {
       final int g = rgba[off + 1];
       final int b = rgba[off + 2];
       lum[idx] = 0.299 * r + 0.587 * g + 0.114 * b;
-      if (y > 0 && y < h - 1 && x > 0 && x < w - 1 && r > 250 && g > 250 && b > 250) {
+      if (y > 0 &&
+          y < h - 1 &&
+          x > 0 &&
+          x < w - 1 &&
+          r > 250 &&
+          g > 250 &&
+          b > 250) {
         glare++;
       }
     }
@@ -395,20 +438,4 @@ String _qualityFromRgba(Uint8List rgba, int w, int h) {
     return 'Check bright areas for glare hiding text.';
   }
   return 'Check names and numbers carefully after scanning.';
-}
-
-String idImageQuality(Uint8List bytes) {
-  final decoded = img.decodeImage(bytes);
-  if (decoded == null) return 'Check that all text is readable.';
-  final image = img.copyResize(
-    decoded,
-    width: decoded.width >= decoded.height
-        ? math.min(320, decoded.width)
-        : null,
-    height: decoded.height > decoded.width
-        ? math.min(320, decoded.height)
-        : null,
-  );
-  final rgba = image.convert(numChannels: 4).toUint8List();
-  return _qualityFromRgba(rgba, image.width, image.height);
 }

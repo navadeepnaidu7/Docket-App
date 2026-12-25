@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../domain/bus_pass_models.dart';
 import '../pass_face_layout.dart';
-import '../train/train_pass_theme.dart';
+import '../pass_face_theme.dart';
 import 'bus_brand_style.dart';
 import 'bus_coach_painter.dart';
 import 'bus_journey_status.dart';
@@ -59,9 +59,8 @@ class BusTicketFace extends StatelessWidget {
     final String fare = p.fare.trim();
     final String seat = _seatLabel(p);
 
-    const double inset = BusPassMetrics.inset;
-    const double width = BusPassMetrics.contentWidth;
-    const double half = BusPassMetrics.halfWidth;
+    const double inset = PassFaceMetrics.inset;
+    const double half = PassFaceMetrics.halfWidth;
 
     final String fromCity = orDash(p.resolvedFromCity);
     final String toCity = orDash(p.resolvedToCity);
@@ -72,10 +71,6 @@ class BusTicketFace extends StatelessWidget {
     final String toStop = _stopUnder(_stationOf(p.dropLocation, ''), toCity);
 
     return PassFaceSurface(
-      size: BusPassMetrics.canvas,
-      cornerR: BusPassMetrics.cornerR,
-      notchR: BusPassMetrics.notchR,
-      notchFromBottom: BusPassMetrics.notchFromBottom,
       surface: c.surface,
       edge: c.edge,
       tear: c.faint,
@@ -102,198 +97,136 @@ class BusTicketFace extends StatelessWidget {
         ),
 
         // ── Header ──
-        PassBaselined(
-          baseline: BusPassMetrics.nameBaseline,
-          left: inset,
-          width: width,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: <Widget>[
-              Expanded(
-                child: _Wordmark(pass: p, style: c),
-              ),
-              const SizedBox(width: 16),
-              Text(
-                passHeaderDate(p.date),
-                maxLines: 1,
-                style: BusPassType.date(c.ink),
-              ),
-            ],
-          ),
+        PassHeaderRow(
+          name: _Wordmark(pass: p, style: c),
+          date: passHeaderDate(p.date),
+          ink: c.ink,
         ),
         if (booking.isNotEmpty)
-          PassBaselined(
-            baseline: BusPassMetrics.bookingBaseline,
+          PassBaselined.text(
+            'Booking $booking',
+            baseline: PassFaceMetrics.referenceBaseline,
             left: inset,
-            width: width,
-            child: Text(
-              'Booking $booking',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: BusPassType.small(c.muted),
-            ),
+            width: PassFaceMetrics.contentWidth,
+            style: PassFaceType.small(c.muted),
           ),
 
         // ── Journey ──
         PassBaselined(
-          baseline: BusPassMetrics.cityBaseline,
+          baseline: PassFaceMetrics.cityBaseline,
           left: inset,
-          width: width,
+          width: PassFaceMetrics.contentWidth,
           child: PassEnds.text(
             fromCity,
             toCity,
-            style: BusPassType.small(c.muted),
-            gap: BusPassMetrics.columnGap,
+            style: PassFaceType.small(c.muted),
           ),
         ),
-
-        Positioned(
-          left: inset,
-          right: inset,
-          top: BusPassMetrics.ruleY - 0.5 - BusPassMetrics.ruleLift,
-          height: BusPassMetrics.ruleLift + 1,
-          child: PassRouteRule(
-            departure: _Time(dep, c),
-            arrival: _Time(arr, c),
-            progress: status.progress,
-            track: c.faint,
-            fill: c.ink,
-            duration: duration,
-            durationStyle: BusPassType.duration(c.muted),
-            ruleGap: BusPassMetrics.ruleGap,
-            durationGap: BusPassMetrics.durationGap,
-            // The duration may use the clear space either side of the rule
-            // too; a long overnight run on a short rule still prints whole.
-            durationOverhang: 2 * BusPassMetrics.ruleGap - 4,
-          ),
+        PassRouteRule(
+          departure: _Time(dep, c),
+          arrival: _Time(arr, c),
+          progress: status.progress,
+          track: c.faint,
+          fill: c.ink,
+          duration: duration,
+          durationColor: c.muted,
+          ruleGap: BusPassMetrics.ruleGap,
+          // The duration may use the clear space either side of the rule
+          // too; a long overnight run on a short rule still prints whole.
+          durationOverhang: 2 * BusPassMetrics.ruleGap - 4,
         ),
         PassBaselined(
-          baseline: BusPassMetrics.timeBaseline,
-          left: inset - (dep == null ? 0 : TrainTimeOptics.leftPull(dep.time)),
+          baseline: PassFaceMetrics.timeBaseline,
+          left: inset - (dep == null ? 0 : PassTimeOptics.leftPull(dep.time)),
           child: _Time(dep, c, key: BusTicketFace.departureKey),
         ),
         // The meridiem ends the row, so the arrival needs no bearing
         // correction: 14 dp capitals sit on the edge like the text above.
         PassBaselined(
-          baseline: BusPassMetrics.timeBaseline,
+          baseline: PassFaceMetrics.timeBaseline,
           right: inset,
           child: _Time(arr, c, key: BusTicketFace.arrivalKey),
         ),
         if (dayOffset > 0)
-          PassBaselined(
-            baseline: BusPassMetrics.dayMarkerBaseline,
-            left: BusPassMetrics.contentRight + BusPassMetrics.dayMarkerGap,
-            child: Text(
-              '+$dayOffset',
-              maxLines: 1,
-              softWrap: false,
-              style: BusPassType.dayMarker(c.muted),
-            ),
-          ),
+          PassDayMarker(dayOffset, style: PassFaceType.dayMarker(c.muted)),
         if (fromStop.isNotEmpty)
-          PassBaselined(
-            baseline: BusPassMetrics.stopBaseline,
+          PassBaselined.text(
+            fromStop,
+            baseline: PassFaceMetrics.stopBaseline,
             left: inset,
             width: half,
-            child: Text(
-              fromStop,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: BusPassType.stop(c.muted),
-            ),
+            maxLines: 2,
+            style: BusPassType.stop(c.muted),
           ),
         if (toStop.isNotEmpty)
-          PassBaselined(
-            baseline: BusPassMetrics.stopBaseline,
+          PassBaselined.text(
+            toStop,
+            baseline: PassFaceMetrics.stopBaseline,
             right: inset,
             width: half,
-            child: Text(
-              toStop,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.right,
-              style: BusPassType.stop(c.muted),
-            ),
+            maxLines: 2,
+            align: TextAlign.right,
+            style: BusPassType.stop(c.muted),
           ),
 
         // ── Status ──
-        PassBaselined(
-          // A lone lead line drops to the middle of the two-line block, so
-          // a card with nothing more to say keeps even space to the tear.
-          baseline: status.detail.isEmpty
-              ? (BusPassMetrics.leadBaseline + BusPassMetrics.detailBaseline) /
-                    2
-              : BusPassMetrics.leadBaseline,
-          left: inset,
-          width: width,
-          child: PassStatusLine(
-            lead: status.lead,
-            emphasis: status.emphasis,
-            leadStyle: BusPassType.lead(c.muted),
-            emphasisStyle: BusPassType.lead(c.ink),
-          ),
+        ...passStatusBlock(
+          lead: status.lead,
+          emphasis: status.emphasis,
+          muted: c.muted,
+          emphasisColor: c.ink,
+          detail: <TextSpan>[
+            if (status.detail.isNotEmpty)
+              TextSpan(
+                text: status.detail,
+                style: PassFaceType.detail(c.muted),
+              ),
+          ],
         ),
-        if (status.detail.isNotEmpty)
-          PassBaselined(
-            baseline: BusPassMetrics.detailBaseline,
-            left: inset,
-            width: width,
-            child: Text(
-              status.detail,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: BusPassType.detail(c.muted),
-            ),
-          ),
 
         // ── Stub ──
-        PassBaselined(
-          baseline: BusPassMetrics.seatLabelBaseline,
+        PassBaselined.text(
+          'Seat',
+          baseline: PassFaceMetrics.stubLabelBaseline,
           left: inset,
-          child: Text('Seat', style: BusPassType.label(c.muted)),
+          style: PassFaceType.label(c.muted),
         ),
-        PassBaselined(
+        PassBaselined.text(
+          seat,
           baseline: BusPassMetrics.seatBaseline,
           left: inset,
           width: BusPassMetrics.seatWidth,
-          child: Text(
-            seat,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: BusPassType.seat(
-              c.ink,
-              long: seat.length > BusPassType.seatShortLength,
-            ),
+          style: BusPassType.seat(
+            c.ink,
+            long: seat.length > BusPassType.seatShortLength,
           ),
         ),
         if (fare.isNotEmpty) ...<Widget>[
-          PassBaselined(
-            baseline: BusPassMetrics.seatLabelBaseline,
+          PassBaselined.text(
+            'Fare',
+            baseline: PassFaceMetrics.stubLabelBaseline,
             right: inset,
-            child: Text('Fare', style: BusPassType.label(c.muted)),
+            style: PassFaceType.label(c.muted),
           ),
-          PassBaselined(
+          PassBaselined.text(
+            fare,
             baseline: BusPassMetrics.seatBaseline,
             right: inset,
-            child: Text(fare, maxLines: 1, style: BusPassType.value(c.ink)),
+            style: PassFaceType.value(c.ink),
           ),
         ],
-        PassBaselined(
+        PassBaselined.text(
+          'Passengers',
           baseline: BusPassMetrics.passengerLabelBaseline,
           left: inset,
-          child: Text('Passengers', style: BusPassType.label(c.muted)),
+          style: PassFaceType.label(c.muted),
         ),
-        PassBaselined(
+        PassBaselined.text(
+          passengerSummary(p.passengers.map((BusPassenger x) => x.name)),
           baseline: BusPassMetrics.passengerBaseline,
           left: inset,
           width: BusPassMetrics.passengerWidth,
-          child: Text(
-            passengerSummary(p.passengers.map((BusPassenger x) => x.name)),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: BusPassType.value(c.ink),
-          ),
+          style: PassFaceType.value(c.ink),
         ),
       ],
     );
@@ -315,7 +248,7 @@ class _Wordmark extends StatelessWidget {
         orDash(pass.operator.trim()),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: BusPassType.name(style.ink),
+        style: PassFaceType.name(style.ink),
       );
     }
     // Two runs on one baseline, so "redBus" keeps its light-then-bold lockup.
@@ -328,7 +261,7 @@ class _Wordmark extends StatelessWidget {
           ),
           TextSpan(
             text: style.wordmarkTail,
-            style: BusPassType.name(style.ink),
+            style: PassFaceType.name(style.ink),
           ),
         ],
       ),
@@ -350,7 +283,11 @@ class _Time extends StatelessWidget {
   Widget build(BuildContext context) {
     final ({String time, String meridiem})? t = clock;
     if (t == null) {
-      return Text(kPassAbsent, maxLines: 1, style: BusPassType.time(style.ink));
+      return Text(
+        kPassAbsent,
+        maxLines: 1,
+        style: PassFaceType.time(style.ink),
+      );
     }
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -361,7 +298,7 @@ class _Time extends StatelessWidget {
           t.time,
           maxLines: 1,
           softWrap: false,
-          style: BusPassType.time(style.ink),
+          style: PassFaceType.time(style.ink),
         ),
         const SizedBox(width: BusPassMetrics.meridiemGap),
         Text(
@@ -399,21 +336,13 @@ String _stationOf(String location, String explicitPoint) {
 String _stopUnder(String station, String city) =>
     station.toLowerCase() == city.toLowerCase() ? '' : station;
 
-/// "12A" for one seat; a short list for a small group, and the first seat plus
-/// a count past three — a cut-off list reads as broken.
 String _seatLabel(BusPass pass) {
   final String explicit = pass.seatDetails.trim();
-  final List<String> seats = explicit.isNotEmpty
-      ? explicit
-            .split(',')
-            .map((String s) => s.trim())
-            .where((String s) => s.isNotEmpty)
-            .toList()
-      : <String>[
-          for (final BusPassenger p in pass.passengers)
-            if (p.seat.trim().isNotEmpty) p.seat.trim(),
-        ];
-  if (seats.isEmpty) return kPassAbsent;
-  if (seats.length <= 3) return seats.join(', ');
-  return '${seats.first} and ${seats.length - 1} more';
+  return seatSummary(<String>[
+    for (final String s
+        in explicit.isNotEmpty
+            ? explicit.split(',')
+            : pass.passengers.map((BusPassenger p) => p.seat))
+      if (s.trim().isNotEmpty) s.trim(),
+  ]);
 }

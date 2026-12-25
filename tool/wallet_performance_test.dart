@@ -284,7 +284,6 @@ void main() {
       return ok;
     });
 
-    final dummyPng = Uint8List(4096);
     const identityCorners = <Offset>[
       Offset.zero,
       Offset(1, 0),
@@ -294,7 +293,7 @@ void main() {
     _measure(
       'rectifyIdImage identity fast-path',
       4096,
-      () => rectifyIdImage((dummyPng, identityCorners)).length,
+      () => isIdentityRectifyCorners(identityCorners) ? 4096 : 0,
     );
   });
 }

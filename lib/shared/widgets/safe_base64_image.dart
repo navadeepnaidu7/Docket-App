@@ -28,22 +28,37 @@ Uint8List? _decodeImagePayload(String payload) {
 /// Large payloads decode in a background isolate on native platforms so mounting
 /// a scanned card does not block the scroll or route animation.
 ///
+/// Given a [width] or [height] it also decodes at no more than
+/// [portraitDecodeEdge] pixels a side; without either, as in the full-screen
+/// viewer, it keeps every pixel.
+///
 /// [placeholder] is shown when the payload is empty or will not decode, so a
 /// document with no usable photo looks deliberately empty rather than broken.
 class SafeBase64Image extends StatefulWidget {
-  // A small launch-only handoff, cleared after the first frame. Reusing the
-  // identical bytes also reuses the MemoryImage decoded in Flutter's cache.
-  static final _prepared = <String, Uint8List>{};
+  /// The largest sized portrait is the passport's 112 x 144, about 540 physical
+  /// pixels tall on a 3.75x phone. The cap is fixed rather than measured so the
+  /// launch warm-up, which has no layout, asks for the same decode.
+  static const int portraitDecodeEdge = 640;
 
-  static Future<MemoryImage?> prepare(String payload) async {
+  static ResizeImage _portrait(Uint8List bytes) => ResizeImage(
+    MemoryImage(bytes),
+    width: portraitDecodeEdge,
+    height: portraitDecodeEdge,
+    policy: ResizeImagePolicy.fit,
+  );
+
+  // A small launch-only handoff, cleared after the first frame. Reusing the
+  // provider also reuses the portrait it decoded into Flutter's cache.
+  static final _prepared = <String, ResizeImage>{};
+
+  static Future<ResizeImage?> prepare(String payload) async {
     if (payload.trim().isEmpty) return null;
     final bytes = payload.length <= 64 * 1024
         ? _decodeImagePayload(payload)
         : await compute(_decodeImagePayload, payload);
     if (bytes == null) return null;
     if (_prepared.length >= 4) _prepared.remove(_prepared.keys.first);
-    _prepared[payload] = bytes;
-    return MemoryImage(bytes);
+    return _prepared[payload] = _portrait(bytes);
   }
 
   static void clearPrepared() => _prepared.clear();
@@ -68,7 +83,7 @@ class SafeBase64Image extends StatefulWidget {
 }
 
 class _SafeBase64ImageState extends State<SafeBase64Image> {
-  Uint8List? _bytes;
+  ResizeImage? _image;
   int _decodeGeneration = 0;
 
   @override
@@ -86,12 +101,12 @@ class _SafeBase64ImageState extends State<SafeBase64Image> {
   void _decode() {
     final int generation = ++_decodeGeneration;
     final String payload = widget.base64;
-    _bytes = SafeBase64Image._prepared[payload];
-    if (_bytes != null) return;
+    _image = SafeBase64Image._prepared[payload];
+    if (_image != null) return;
     // Avoid isolate setup for small portraits. A 64 KiB base64 string represents
     // about 48 KiB of compressed image data.
     if (payload.length <= 64 * 1024) {
-      _bytes = _decodeImagePayload(payload);
+      _setBytes(_decodeImagePayload(payload));
       return;
     }
     compute(
@@ -100,22 +115,27 @@ class _SafeBase64ImageState extends State<SafeBase64Image> {
       debugLabel: 'wallet-portrait-decode',
     ).then((Uint8List? bytes) {
       if (!mounted || generation != _decodeGeneration) return;
-      setState(() => _bytes = bytes);
+      setState(() => _setBytes(bytes));
     });
   }
 
+  void _setBytes(Uint8List? bytes) =>
+      _image = bytes == null ? null : SafeBase64Image._portrait(bytes);
+
   @override
   Widget build(BuildContext context) {
-    final Uint8List? bytes = _bytes;
-    if (bytes == null) {
+    final ResizeImage? image = _image;
+    if (image == null) {
       return SizedBox(
         width: widget.width,
         height: widget.height,
         child: widget.placeholder,
       );
     }
-    return Image.memory(
-      bytes,
+    return Image(
+      image: widget.width == null && widget.height == null
+          ? image.imageProvider
+          : image,
       width: widget.width,
       height: widget.height,
       fit: widget.fit,

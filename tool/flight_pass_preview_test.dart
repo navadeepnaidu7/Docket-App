@@ -12,6 +12,7 @@ import 'package:docket/features/tickets/presentation/flight/flight_pass_detail_s
 import 'package:docket/features/tickets/presentation/flight/flight_pass_theme.dart';
 import 'package:docket/features/tickets/presentation/flight/flight_ticket_face.dart';
 import 'package:docket/features/tickets/presentation/flight/flight_updates_tab.dart';
+import 'package:docket/features/tickets/presentation/pass_face_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -31,10 +32,10 @@ void main() {
       const Color c = Colors.white;
       FlightPassType.code(c);
       FlightPassType.time(c);
-      FlightPassType.name(c);
-      FlightPassType.small(c);
+      PassFaceType.name(c);
+      PassFaceType.small(c);
       FlightPassType.stub(c);
-      FlightPassType.lead(c);
+      PassFaceType.lead(c);
       AppTheme.lightTheme;
       AppTheme.darkTheme;
       await GoogleFonts.pendingFonts();
@@ -115,7 +116,7 @@ void main() {
                 width: 382,
                 height: 382 / WalletCardMetrics.trainAspect,
                 child: WalletCardCanvas(
-                  designSize: FlightPassMetrics.canvas,
+                  designSize: PassFaceMetrics.canvas,
                   child: FlightTicketFace(pass: pass),
                 ),
               ),

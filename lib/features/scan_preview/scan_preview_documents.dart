@@ -1410,7 +1410,6 @@ class _TrainPassDestination extends StatelessWidget {
             height: 600,
             child: TrainTicketFace(
               ticket: ticket,
-              density: TrainTicketDensity.glance,
               showShadow: brightness == Brightness.light,
               clock: () => DateTime(2026, 8, 13, 9),
             ),

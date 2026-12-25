@@ -1,4 +1,3 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'dart:async';
 import 'package:flutter/physics.dart';
@@ -30,6 +29,7 @@ import '../../tickets/presentation/add/add_pass_flow.dart';
 import '../../tickets/presentation/add/pass_ingest_morph_overlay.dart';
 import '../../tickets/presentation/history/passes_archive_screen.dart';
 import '../../tickets/presentation/tickets_tab.dart';
+import '../../../shared/widgets/cupertino_confirm.dart';
 import '../../../shared/widgets/scan_morph/scan_morph_shaders.dart';
 
 import '../../../core/wallet/wallet_backdrop_tilt.dart';
@@ -108,10 +108,13 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
   final LayerLink _headerTitleLink = LayerLink();
   DashboardViewMode _openedMode = DashboardViewMode.home;
 
+  /// The settled tab. Only the parts that read it rebuild when it flips; the
+  /// content handoff runs on the controller's own animation.
+  final ValueNotifier<int> _tab = ValueNotifier<int>(0);
+
   /// Keep the heavy passes widget tree unmounted until selected.
   bool _passesTabMounted = false;
   Timer? _warmUpTimer;
-  int _lastTabIndex = 0;
 
   void _onMenuToggle() {
     if (_showHomeMenu.value) {
@@ -120,21 +123,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
     }
   }
 
-  void _onTabChanged() {
-    // Content transition is driven by controller.animation (no rebuild needed).
-    // Rebuild when the index flips so backdrop tint / prewarm stay in sync.
-    final bool indexChanged = _tabCtrl.index != _lastTabIndex;
-    if (_tabCtrl.index == 1 && !_passesTabMounted) {
-      _passesTabMounted = true;
-      _lastTabIndex = _tabCtrl.index;
-      setState(() {});
-      return;
-    }
-    if (indexChanged) {
-      _lastTabIndex = _tabCtrl.index;
-      setState(() {});
-    }
-  }
+  void _onTabChanged() => _tab.value = _tabCtrl.index;
 
   @override
   void initState() {
@@ -173,19 +162,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
       }
     });
     _weatherSession = WeatherGlanceSession(
-      onOpen: () {
-        if (!mounted ||
-            !(ModalRoute.of(context)?.isCurrent ?? true) ||
-            WidgetsBinding.instance.lifecycleState !=
-                AppLifecycleState.resumed ||
-            _showHomeMenu.value ||
-            _viewMode.value != DashboardViewMode.home ||
-            _isDragging) {
-          _weatherSession.cancel();
-          return;
-        }
-        _animateWeather(true);
-      },
       onClose: () {
         if (mounted) _animateWeather(false);
       },
@@ -283,6 +259,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
     _tabCtrl.removeListener(_onTabChanged);
     _entryCtrl.dispose();
     _tabCtrl.dispose();
+    _tab.dispose();
     _docPage.dispose();
     _backdropTilt.dispose();
     _easterEggCtrl.dispose();
@@ -506,32 +483,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
     _viewMode.value = DashboardViewMode.home;
   }
 
-  void _showDeleteDialog(PassportProfile profile) {
-    HapticService.destructive();
-    showCupertinoModalPopup<void>(
-      context: context,
-      builder: (BuildContext ctx) => CupertinoActionSheet(
-        title: const Text('Remove Passport?'),
-        message: Text(
-          'This will remove ${profile.name}\'s passport from your wallet.',
-        ),
-        actions: <CupertinoActionSheetAction>[
-          CupertinoActionSheetAction(
-            isDestructiveAction: true,
-            onPressed: () {
-              _removeWalletItem(profile);
-              Navigator.of(ctx).pop();
-            },
-            child: const Text('Remove'),
-          ),
-        ],
-        cancelButton: CupertinoActionSheetAction(
-          onPressed: () => Navigator.of(ctx).pop(),
-          child: const Text('Cancel'),
-        ),
-      ),
-    );
-  }
+  Future<void> _showDeleteDialog(PassportProfile profile) => _confirmRemove(
+    profile,
+    title: 'Remove Passport?',
+    message: 'This will remove ${profile.name}\'s passport from your wallet.',
+  );
 
   /// Long-pressing an ID opens the attachment tray above the remove sheet,
   /// so the dimmed space over the card is where document copies are managed.
@@ -547,33 +503,31 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
     );
   }
 
-  void _showDeleteCardDialog(PaymentCard card) {
-    HapticService.destructive();
+  Future<void> _showDeleteCardDialog(PaymentCard card) {
     final String last = card.lastFour;
     final String which = last.isEmpty
         ? card.displayBank
         : '${card.displayBank} ending $last';
-    showCupertinoModalPopup<void>(
-      context: context,
-      builder: (BuildContext ctx) => CupertinoActionSheet(
-        title: const Text('Remove card?'),
-        message: Text('This will remove $which from your wallet.'),
-        actions: <CupertinoActionSheetAction>[
-          CupertinoActionSheetAction(
-            isDestructiveAction: true,
-            onPressed: () {
-              _removeWalletItem(card);
-              Navigator.of(ctx).pop();
-            },
-            child: const Text('Remove'),
-          ),
-        ],
-        cancelButton: CupertinoActionSheetAction(
-          onPressed: () => Navigator.of(ctx).pop(),
-          child: const Text('Cancel'),
-        ),
-      ),
+    return _confirmRemove(
+      card,
+      title: 'Remove card?',
+      message: 'This will remove $which from your wallet.',
     );
+  }
+
+  Future<void> _confirmRemove(
+    Object item, {
+    required String title,
+    required String message,
+  }) async {
+    HapticService.destructive();
+    final bool remove = await showCupertinoConfirmSheet(
+      context,
+      title: title,
+      message: message,
+      action: 'Remove',
+    );
+    if (remove && mounted) _removeWalletItem(item);
   }
 
   bool get _storesReadable =>
@@ -665,7 +619,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                           child: ValueListenableBuilder<double>(
                             valueListenable: _easterEggOffset,
                             child: WalletBackdrop(
-                              tabIndex: _tabCtrl.index,
                               tabAnimation: _tabCtrl.animation,
                               items: displayItems,
                               pageNotifier: _docPage,
@@ -704,10 +657,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                         child: ValueListenableBuilder<bool>(
                           valueListenable: _showHomeMenu,
                           builder: (context, isMenuOpen, _) {
-                            return ValueListenableBuilder<DashboardViewMode>(
-                              valueListenable: _viewMode,
-                              builder: (context, currentMode, _) {
-                                final bool onPasses = _tabCtrl.index == 1;
+                            return ListenableBuilder(
+                              listenable: Listenable.merge([_viewMode, _tab]),
+                              builder: (context, _) {
+                                final currentMode = _viewMode.value;
+                                final bool onPasses = _tab.value == 1;
                                 final bool showHistory =
                                     currentMode == DashboardViewMode.home &&
                                     onPasses;
@@ -759,12 +713,19 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                                   revealItemId: _revealItemId,
                                   backdropTilt: _backdropTilt,
                                 ),
-                                passes: _passesTabMounted
-                                    ? TicketsTab(
-                                        isActive: _tabCtrl.index == 1,
-                                        handleFileMorphExternally: true,
-                                      )
-                                    : const SizedBox.expand(),
+                                passes: ValueListenableBuilder<int>(
+                                  valueListenable: _tab,
+                                  builder: (context, tab, _) {
+                                    if (tab == 1) _passesTabMounted = true;
+                                    if (!_passesTabMounted) {
+                                      return const SizedBox.expand();
+                                    }
+                                    return TicketsTab(
+                                      isActive: tab == 1,
+                                      handleFileMorphExternally: true,
+                                    );
+                                  },
+                                ),
                               ),
                             );
                             break;
@@ -886,19 +847,20 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                   children: [
                     PillTabBar(controller: _tabCtrl),
                     const SizedBox(width: 10),
-                    Consumer(
-                      builder: (context, ref, _) => AddFab(
-                        onTap: _showAddSheet,
-                        enabled:
-                            _tabCtrl.index == 0 ||
-                            ref.watch(
-                              passIngestControllerProvider.select(
-                                (state) => state.isIdle,
+                    ValueListenableBuilder<int>(
+                      valueListenable: _tab,
+                      builder: (context, tab, _) => Consumer(
+                        builder: (context, ref, _) => AddFab(
+                          onTap: _showAddSheet,
+                          enabled:
+                              tab == 0 ||
+                              ref.watch(
+                                passIngestControllerProvider.select(
+                                  (state) => state.isIdle,
+                                ),
                               ),
-                            ),
-                        semanticLabel: _tabCtrl.index == 1
-                            ? 'Add pass'
-                            : 'Add document',
+                          semanticLabel: tab == 1 ? 'Add pass' : 'Add document',
+                        ),
                       ),
                     ),
                   ],
@@ -911,14 +873,18 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                 if (!passIngestUsesFileMorph(ingest)) {
                   return const SizedBox.shrink();
                 }
+                final artworkBlend = ref.watch(movieArtworkBlendProvider);
                 return Positioned.fill(
-                  child: PassIngestMorphOverlay(
-                    state: ingest,
-                    isActive: _tabCtrl.index == 1,
-                    artworkBlend: ref.watch(movieArtworkBlendProvider),
-                    onFinished: () => ref
-                        .read(passIngestControllerProvider.notifier)
-                        .finishSuccess(),
+                  child: ValueListenableBuilder<int>(
+                    valueListenable: _tab,
+                    builder: (context, tab, _) => PassIngestMorphOverlay(
+                      state: ingest,
+                      isActive: tab == 1,
+                      artworkBlend: artworkBlend,
+                      onFinished: () => ref
+                          .read(passIngestControllerProvider.notifier)
+                          .finishSuccess(),
+                    ),
                   ),
                 );
               },

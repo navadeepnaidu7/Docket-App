@@ -1,10 +1,11 @@
-import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/storage/secure_document_store.dart';
+import '../../../core/async/serial_queue.dart';
 import '../../../core/storage/document_record_decoder.dart';
+import '../../../core/storage/secure_document_store.dart';
+import '../../../core/storage/secure_list_controller.dart';
 import '../../../core/wallet/wallet_loading_provider.dart';
 import '../domain/attachment_limits.dart';
 import '../domain/id_attachment.dart';
@@ -29,111 +30,26 @@ String normaliseIdNumber(String value) =>
 final idListProvider =
     StateNotifierProvider<IdListController, List<IdDocument>>((ref) {
       final controller = IdListController(ref);
-      controller.loaded = controller.loadDocuments();
+      controller.loaded = controller.load();
       return controller;
     });
 
-class IdListController extends StateNotifier<List<IdDocument>> {
-  IdListController(this.ref) : super([]);
-  final Ref ref;
+class IdListController extends SecureListController<IdDocument> {
+  IdListController(super.ref)
+    : super(
+        storageKey: 'saved_id_documents',
+        decode: decodeIdRecords,
+        encode: (IdDocument document) => document.toJson(),
+        loading: idLoadingProvider,
+      );
 
-  static const _storageKey = 'saved_id_documents';
-  Future<void> _saveQueue = Future<void>.value();
-  Future<void>? _loadFuture;
-  bool _initialLoadComplete = false;
+  void addDocument(IdDocument doc) =>
+      edit((List<IdDocument> current) => [doc, ...current]);
 
-  /// Completes when the initial read has finished, successfully or not.
-  ///
-  /// Anything that reasons about "every document that exists" -- the attachment
-  /// orphan sweep in particular -- has to wait on this. Acting on the empty
-  /// list this controller starts with would read as "there are no documents"
-  /// and delete real files.
-  late final Future<void> loaded;
-
-  /// The current records, readable from outside the notifier.
-  ///
-  /// `state` is protected on StateNotifier, and the orphan sweep has to read
-  /// this *after* awaiting [loaded] rather than through `ref.read`, which
-  /// throws if the owning widget was disposed while the load was pending.
-  List<IdDocument> get documents => state;
-
-  Future<void> loadDocuments() => _loadFuture ??= _loadDocuments().whenComplete(
-    () => _initialLoadComplete = true,
+  void removeDocument(String id) => edit(
+    (List<IdDocument> current) =>
+        current.where((IdDocument d) => d.id != id).toList(),
   );
-
-  bool _deferDuringLoad(void Function() operation) {
-    if (_loadFuture == null || _initialLoadComplete) return false;
-    _loadFuture!.then((_) {
-      if (mounted) operation();
-    });
-    return true;
-  }
-
-  Future<void> _loadDocuments() async {
-    final List<String> saved;
-    try {
-      saved = await SecureDocumentStore.readList(_storageKey);
-    } catch (_) {
-      // See PassportListController.loadPassports: fail visible-but-harmless
-      // rather than letting an empty list get saved over real documents.
-      if (mounted) ref.read(idLoadingProvider.notifier).state = false;
-      return;
-    }
-    if (!mounted) return;
-    final decoded = await decodeStoredRecords(saved, decodeIdRecords);
-    if (!mounted) return;
-    if (decoded.hasInvalidRecords) {
-      SecureDocumentStore.markUnreadable(_storageKey);
-    }
-    state = decoded.records;
-    ref.read(idLoadingProvider.notifier).state = false;
-  }
-
-  Future<void> _save(List<IdDocument> docs) async {
-    await SecureDocumentStore.writeList(
-      _storageKey,
-      docs.map((d) => d.toJson()).toList(),
-    );
-  }
-
-  void _queueSave(List<IdDocument> docs) {
-    _saveQueue = _saveQueue.then((_) => _save(docs)).catchError((_) {});
-  }
-
-  /// Queues a save and hands back a future that completes when *this* save has
-  /// landed, so a caller that must not act before the record is durable can
-  /// await it. [_queueSave] deliberately stays fire-and-forget for the callers
-  /// that only need ordering.
-  Future<void> _queueSaveAwaited(List<IdDocument> docs) {
-    final Future<void> save = _saveQueue.then((_) => _save(docs));
-    // Keep the chain alive but swallowed, so one failed save cannot poison
-    // every later write with an unhandled rejection.
-    _saveQueue = save.catchError((_) {});
-    return save;
-  }
-
-  void addDocument(IdDocument doc) {
-    if (_deferDuringLoad(() => addDocument(doc))) return;
-    final next = [doc, ...state];
-    state = next;
-    _queueSave(next);
-  }
-
-  void removeDocument(String id) {
-    if (_deferDuringLoad(() => removeDocument(id))) return;
-    final next = state.where((d) => d.id != id).toList();
-    state = next;
-    _queueSave(next);
-  }
-
-  void updateDocument(int index, IdDocument doc) {
-    if (_deferDuringLoad(() => updateDocument(index, doc))) return;
-    if (index < 0 || index >= state.length) return;
-    final next = [...state];
-    next[index] = doc;
-    state = next;
-    _queueSave(next);
-  }
 
   /// Serialises whole add operations.
   ///
@@ -143,7 +59,7 @@ class IdListController extends StateNotifier<List<IdDocument>> {
   /// the document over its limit. That is reachable in normal use: saving a
   /// scanned ID starts an unawaited attach while the tray can start another.
   /// Running adds one at a time makes check-then-append atomic.
-  Future<void> _attachQueue = Future<void>.value();
+  final SerialQueue _attachments = SerialQueue();
 
   /// Commits the record and its originals before publishing completion.
   /// The same operation queue owns attachment adds, so metadata cannot race.
@@ -152,14 +68,12 @@ class IdListController extends StateNotifier<List<IdDocument>> {
     List<IdOriginalInput> originals = const [],
     bool isEditing = false,
   }) {
-    final completer = Completer<void>();
-    _attachQueue = _attachQueue.then((_) async {
+    return _attachments.run(() async {
       final staged = <IdAttachment>[];
       var commitAttempted = false;
       try {
-        await loaded;
-        await _saveQueue;
-        if (SecureDocumentStore.isUnreadable(_storageKey)) {
+        await settled;
+        if (SecureDocumentStore.isUnreadable(storageKey)) {
           throw StateError('Stored documents could not be read.');
         }
         final number = normaliseIdNumber(document.documentNumber);
@@ -209,10 +123,9 @@ class IdListController extends StateNotifier<List<IdDocument>> {
           next[index] = saved;
         }
         commitAttempted = true;
-        await _queueSaveAwaited(next);
+        await save(next);
         if (mounted) state = next;
-        completer.complete();
-      } catch (error, stack) {
+      } catch (_) {
         for (final attachment in staged) {
           // A storage exception can leave commit status unknown. Keep encrypted
           // bytes until the next successful startup read reconciles ownership.
@@ -225,10 +138,9 @@ class IdListController extends StateNotifier<List<IdDocument>> {
             /* Startup orphan sweep is the backstop. */
           }
         }
-        completer.completeError(error, stack);
+        rethrow;
       }
     });
-    return completer.future;
   }
 
   /// Adds a file attachment to an existing ID document.
@@ -241,19 +153,9 @@ class IdListController extends StateNotifier<List<IdDocument>> {
     File file, {
     String source = 'picker',
     String label = '',
-  }) {
-    final Completer<AttachResult> completer = Completer<AttachResult>();
-    _attachQueue = _attachQueue.then((_) async {
-      try {
-        completer.complete(
-          await _performAttach(docId, file, source: source, label: label),
-        );
-      } catch (e, st) {
-        completer.completeError(e, st);
-      }
-    });
-    return completer.future;
-  }
+  }) => _attachments.run(
+    () => _performAttach(docId, file, source: source, label: label),
+  );
 
   Future<AttachResult> _performAttach(
     String docId,
@@ -261,8 +163,7 @@ class IdListController extends StateNotifier<List<IdDocument>> {
     required String source,
     required String label,
   }) async {
-    await loaded;
-    await _saveQueue;
+    await settled;
     // (a) Resolve kind from file extension
     final kind = kindForExtension(file.path);
     if (kind == null) {
@@ -362,7 +263,7 @@ class IdListController extends StateNotifier<List<IdDocument>> {
     final next = [...state];
     next[latestIndex] = updatedDoc;
     try {
-      await _queueSaveAwaited(next);
+      await save(next);
       if (mounted) state = next;
       return AttachSuccess(savedAttachment.copyWith(label: label));
     } catch (_) {
@@ -378,22 +279,11 @@ class IdListController extends StateNotifier<List<IdDocument>> {
   /// Removes an attachment from an ID document.
   ///
   /// Removes the metadata row and persists first, then deletes the encrypted file.
-  Future<void> removeAttachment(String docId, String attachmentId) {
-    final completer = Completer<void>();
-    _attachQueue = _attachQueue.then((_) async {
-      try {
-        await loaded;
-        await _saveQueue;
-        await _removeAttachment(docId, attachmentId);
-        completer.complete();
-      } catch (error, stack) {
-        completer.completeError(error, stack);
-      }
-    });
-    return completer.future;
-  }
+  Future<void> removeAttachment(String docId, String attachmentId) =>
+      _attachments.run(() => _removeAttachment(docId, attachmentId));
 
   Future<void> _removeAttachment(String docId, String attachmentId) async {
+    await settled;
     final docIndex = state.indexWhere((d) => d.id == docId);
     if (docIndex == -1) return;
 
@@ -416,13 +306,9 @@ class IdListController extends StateNotifier<List<IdDocument>> {
     // already gone, which surfaces as an undecryptable attachment next launch.
     final List<IdDocument> next = [...state];
     next[docIndex] = updatedDoc;
-    try {
-      await _queueSaveAwaited(next);
-    } catch (_) {
-      // The record still lists the attachment, so leave the file in place and
-      // keep the two consistent. The row stays visible and can be retried.
-      rethrow;
-    }
+    // If this throws, the record still lists the attachment and the file stays
+    // in place, so the row remains visible and can be retried.
+    await save(next);
     if (mounted) state = next;
 
     try {

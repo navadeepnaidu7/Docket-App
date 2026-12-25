@@ -1,142 +1,40 @@
 import 'package:flutter/material.dart';
 
-import '../../../core/haptics/haptic_service.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/wallet/wallet_card_metrics.dart';
-import '../../../shared/widgets/pill_segmented.dart';
 import '../domain/pass_catalog.dart';
 import '../domain/pnr_format.dart';
 import '../domain/ticket_models.dart';
 import '../domain/train_booking_state.dart';
-import '../domain/pass_code.dart';
-import 'pass_code_row.dart';
-import 'pass_code_screen.dart';
-import 'train/train_ticket_code_screen.dart';
+import 'pass_detail_scaffold.dart';
 import 'pass_info_card.dart';
-import 'pass_detail_header.dart';
-import 'pass_detail_tab_content.dart';
 import 'pass_typography.dart';
-import 'share/pass_share_actions.dart';
 import 'train/halt_status.dart';
 import 'train/train_ticket_face.dart';
 
 /// Fullscreen train pass detail — ticket face, then Details | Live status.
-class TicketDetailScreen extends StatefulWidget {
+class TicketDetailScreen extends StatelessWidget {
   const TicketDetailScreen({super.key, required this.ticket});
 
   final MockTicket ticket;
 
   @override
-  State<TicketDetailScreen> createState() => _TicketDetailScreenState();
-}
-
-class _TicketDetailScreenState extends State<TicketDetailScreen> {
-  int _tab = 0; // 0 Details, 1 Live status
-
-  void _openCodes(BuildContext context, MockTicket t) {
-    showPassCodeScreen(
-      context,
-      builder: (_) => TrainTicketCodeScreen(ticket: t),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    final ColorScheme scheme = theme.colorScheme;
-    final bool isDark = theme.brightness == Brightness.dark;
-    final MockTicket t = widget.ticket;
-
-    final Color ink = scheme.onSurface;
-    final Color muted = AppTokens.secondaryLabel(scheme);
-
-    return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
-      body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            PassDetailHeader(
-              item: TrainPassItem(t),
-              title: 'E-Ticket',
-              copyLabel: 'Copy PNR',
-              copyValue: t.pnr,
-            ),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
-                physics: const BouncingScrollPhysics(),
-                children: <Widget>[
-                  // The face is authored at a fixed 366x630 canvas, so it needs
-                  // the same scale-to-fit wrapper the wallet card uses. Dropped
-                  // in raw it would render at its design size and overflow on
-                  // anything narrower than 366dp.
-                  AspectRatio(
-                    aspectRatio: WalletCardMetrics.trainAspect,
-                    child: WalletCardCanvas(
-                      designSize: WalletCardMetrics.trainCanvas,
-                      child: TrainTicketFace(
-                        ticket: t,
-                        density: TrainTicketDensity.detail,
-                        useBrandColors: true,
-                      ),
-                    ),
-                  ),
-                  // The face draws no code, so this is the way to it. Omitted
-                  // entirely when there is none: a button that opens an empty
-                  // plate is worse than no button.
-                  if (t.passCode case final PassCode code) ...<Widget>[
-                    const SizedBox(height: 18),
-                    PassCodeRow(
-                      code: code,
-                      onTap: () => _openCodes(context, t),
-                    ),
-                  ],
-                  const SizedBox(height: 22),
-                  PillSegmented<int>(
-                    value: _tab,
-                    segments: const <(int, String)>[
-                      (0, 'Details'),
-                      (1, 'Live status'),
-                    ],
-                    onChanged: (int i) {
-                      HapticService.select();
-                      setState(() => _tab = i);
-                    },
-                  ),
-                  const SizedBox(height: 16),
-                  // The pill's thumb carries the motion; the content only
-                  // cross-fades in place while the card height eases to fit.
-                  // The old slide-up made both tabs drift through each other.
-                  PassDetailTabContent(
-                    child: _tab == 0
-                        ? _DetailsTab(
-                            key: const ValueKey<String>('details'),
-                            ticket: t,
-                            ink: ink,
-                            muted: muted,
-                            isDark: isDark,
-                          )
-                        : _LiveStatusTab(
-                            key: const ValueKey<String>('live'),
-                            ticket: t,
-                            ink: ink,
-                            muted: muted,
-                            isDark: isDark,
-                          ),
-                  ),
-                  const SizedBox(height: 24),
-                  // Below the tab content, so it is the last thing on either
-                  // tab rather than something that moves when the tab changes.
-                  PassShareActions(item: TrainPassItem(t)),
-                ],
-              ),
-            ),
-          ],
-        ),
+  Widget build(BuildContext context) => PassDetailScaffold(
+    item: TrainPassItem(ticket),
+    copyLabel: 'Copy PNR',
+    copyValue: ticket.pnr,
+    bottomPadding: 32,
+    face: TrainTicketFace(ticket: ticket, useBrandColors: true),
+    tabs: <(String, Widget)>[
+      (
+        'Details',
+        _DetailsTab(key: const ValueKey<String>('details'), ticket: ticket),
       ),
-    );
-  }
+      (
+        'Live status',
+        _LiveStatusTab(key: const ValueKey<String>('live'), ticket: ticket),
+      ),
+    ],
+  );
 }
 
 const Color _kMint = Color(0xFF1FBF75);
@@ -144,18 +42,9 @@ const Color _kMint = Color(0xFF1FBF75);
 // ── Details tab ───────────────────────────────────────────────────────────────
 
 class _DetailsTab extends StatelessWidget {
-  const _DetailsTab({
-    super.key,
-    required this.ticket,
-    required this.ink,
-    required this.muted,
-    required this.isDark,
-  });
+  const _DetailsTab({super.key, required this.ticket});
 
   final MockTicket ticket;
-  final Color ink;
-  final Color muted;
-  final bool isDark;
 
   @override
   Widget build(BuildContext context) {
@@ -163,16 +52,14 @@ class _DetailsTab extends StatelessWidget {
     final bool onePassenger = t.passengerCount == 1;
     final TicketPassenger primary = t.primaryPassenger;
     final String bookingStatus = _bookingStatus(t.bookingStatus);
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    Color? stateColor(TrainBookingState state) => _tone(state, isDark);
 
     return Column(
-      key: key,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         PassInfoCard(
           title: 'Journey',
-          ink: ink,
-          muted: muted,
-          isDark: isDark,
           rows: <(String, String)>[
             ('Date', t.date),
             ('Boarding', t.departTime),
@@ -183,16 +70,13 @@ class _DetailsTab extends StatelessWidget {
         const SizedBox(height: 12),
         PassInfoCard(
           title: 'Booking',
-          ink: ink,
-          muted: muted,
-          isDark: isDark,
           rows: <(String, String)>[
             ('Status', bookingStatus),
             ('PNR', PnrFormat.display(t.pnr)),
             ('Chart', t.chartStatus),
           ],
           valueColor: (String label, String value) => label == 'Status'
-              ? _stateColor(TrainBookingState.classify(value))
+              ? stateColor(TrainBookingState.classify(value))
               : null,
         ),
         if (t.passengers.isNotEmpty) ...<Widget>[
@@ -201,9 +85,6 @@ class _DetailsTab extends StatelessWidget {
           // several are listed by name, each with their berth beneath.
           PassInfoCard(
             title: onePassenger ? 'Passenger' : 'Passengers',
-            ink: ink,
-            muted: muted,
-            isDark: isDark,
             stacked: !onePassenger,
             rows: onePassenger
                 ? <(String, String)>[
@@ -221,12 +102,12 @@ class _DetailsTab extends StatelessWidget {
             valueColor: (String label, String value) {
               if (onePassenger) {
                 return label == 'Status'
-                    ? _stateColor(primary.bookingState)
+                    ? stateColor(primary.bookingState)
                     : null;
               }
               for (final TicketPassenger passenger in t.passengers) {
                 if (passenger.name == label) {
-                  return _stateColor(passenger.bookingState);
+                  return stateColor(passenger.bookingState);
                 }
               }
               return null;
@@ -262,7 +143,7 @@ class _DetailsTab extends StatelessWidget {
   /// Confirmed green, RAC amber, waitlisted and cancelled red. Unknown stays
   /// ink: no colour is better than a guessed one. Each tone is darkened on the
   /// light surface and lifted on the dark one to stay readable as text.
-  Color? _stateColor(TrainBookingState state) => switch (state) {
+  static Color? _tone(TrainBookingState state, bool isDark) => switch (state) {
     TrainBookingState.confirmed =>
       isDark ? const Color(0xFF4ADE80) : const Color(0xFF15803D),
     TrainBookingState.rac =>
@@ -288,18 +169,9 @@ class _DetailsTab extends StatelessWidget {
 // the clocks, and the route, so none of that is repeated here.
 
 class _LiveStatusTab extends StatelessWidget {
-  const _LiveStatusTab({
-    super.key,
-    required this.ticket,
-    required this.ink,
-    required this.muted,
-    required this.isDark,
-  });
+  const _LiveStatusTab({super.key, required this.ticket});
 
   final MockTicket ticket;
-  final Color ink;
-  final Color muted;
-  final bool isDark;
 
   @override
   Widget build(BuildContext context) {
@@ -308,13 +180,23 @@ class _LiveStatusTab extends StatelessWidget {
     final bool completed =
         t.status == TicketStatus.expired || t.runState == TrainRunState.arrived;
     final String? headline = _headline(t, completed);
+    final ThemeData theme = Theme.of(context);
+    final bool isDark = theme.brightness == Brightness.dark;
+    final Color ink = theme.colorScheme.onSurface;
+    final Color muted = AppTokens.secondaryLabel(theme.colorScheme);
+    final Color headlineColor = completed
+        ? muted
+        : switch (t.runState) {
+            TrainRunState.delayed || TrainRunState.cancelled =>
+              isDark ? const Color(0xFFE9A23B) : const Color(0xFF9A5B00),
+            _ => ink,
+          };
     final Color surface = isDark
         ? AppTheme.elevated(Brightness.dark)
         : Colors.white;
     final Color border = ink.withValues(alpha: isDark ? 0.08 : 0.06);
 
     return Column(
-      key: key,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         Container(
@@ -337,9 +219,7 @@ class _LiveStatusTab extends StatelessWidget {
                     if (headline != null) ...<Widget>[
                       Text(
                         headline,
-                        style: PassType.sectionTitle(
-                          _headlineColor(t, completed),
-                        ),
+                        style: PassType.sectionTitle(headlineColor),
                       ),
                       const SizedBox(height: 14),
                     ],
@@ -372,15 +252,6 @@ class _LiveStatusTab extends StatelessWidget {
     }
     if (t.runState == TrainRunState.onTime) return 'On time';
     return null;
-  }
-
-  Color _headlineColor(MockTicket t, bool completed) {
-    if (completed) return muted;
-    return switch (t.runState) {
-      TrainRunState.delayed || TrainRunState.cancelled =>
-        isDark ? const Color(0xFFE9A23B) : const Color(0xFF9A5B00),
-      _ => ink,
-    };
   }
 }
 
@@ -417,7 +288,31 @@ class _JourneyTimelineState extends State<_JourneyTimeline>
     _pulse = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1500),
-    )..repeat(reverse: true);
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncPulse();
+  }
+
+  @override
+  void didUpdateWidget(_JourneyTimeline oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.completed != widget.completed) _syncPulse();
+  }
+
+  /// A finished run has no current stop to point at, and reduced motion keeps
+  /// the stop's halo still.
+  void _syncPulse() {
+    if (widget.completed || MediaQuery.disableAnimationsOf(context)) {
+      _pulse
+        ..stop()
+        ..value = 0;
+    } else if (!_pulse.isAnimating) {
+      _pulse.repeat(reverse: true);
+    }
   }
 
   @override
@@ -470,33 +365,25 @@ class _JourneyTimelineState extends State<_JourneyTimeline>
       return date != list[i - 1].dateLabel.trim();
     }
 
-    return AnimatedBuilder(
-      animation: _pulse,
-      builder: (BuildContext context, Widget? child) {
-        return Column(
-          children: <Widget>[
-            for (int i = 0; i < n; i++)
-              _HaltRow(
-                halt: list[i],
-                isCurrent: i == current && !widget.completed,
-                isPast:
-                    list[i].state == HaltState.departed &&
-                    !(i == current && !widget.completed),
-                reached: reached(i),
-                // The segment below this node belongs to the next halt: it only
-                // darkens once the train has got there.
-                nextReached: i + 1 < n && reached(i + 1),
-                showDate: showDate(i),
-                ink: widget.ink,
-                muted: widget.muted,
-                surface: widget.surface,
-                pulse: _pulse.value,
-                isFirst: i == 0,
-                isLast: i == n - 1,
-              ),
-          ],
-        );
-      },
+    // The rows are built once: only the current stop's spine follows the pulse.
+    return Column(
+      children: <Widget>[
+        for (int i = 0; i < n; i++)
+          _HaltRow(
+            halt: list[i],
+            pulse: i == current && !widget.completed ? _pulse : null,
+            reached: reached(i),
+            // The segment below this node belongs to the next halt: it only
+            // darkens once the train has got there.
+            nextReached: i + 1 < n && reached(i + 1),
+            showDate: showDate(i),
+            ink: widget.ink,
+            muted: widget.muted,
+            surface: widget.surface,
+            isFirst: i == 0,
+            isLast: i == n - 1,
+          ),
+      ],
     );
   }
 }
@@ -517,36 +404,35 @@ const double _kSpineGutter = 16;
 class _HaltRow extends StatelessWidget {
   const _HaltRow({
     required this.halt,
-    required this.isCurrent,
-    required this.isPast,
+    required this.pulse,
     required this.reached,
     required this.nextReached,
     required this.showDate,
     required this.ink,
     required this.muted,
     required this.surface,
-    required this.pulse,
     required this.isFirst,
     required this.isLast,
   });
 
   final TicketHalt halt;
-  final bool isCurrent;
-  final bool isPast;
+
+  /// Set on the current stop only, which is what marks it as current.
+  final Animation<double>? pulse;
   final bool reached;
   final bool nextReached;
   final bool showDate;
   final Color ink;
   final Color muted;
   final Color surface;
-  final double pulse;
   final bool isFirst;
   final bool isLast;
 
   @override
   Widget build(BuildContext context) {
+    final bool isCurrent = pulse != null;
     // Passed stops recede so the eye lands on where the train is now.
-    final Color nameColor = isPast && !isCurrent
+    final Color nameColor = halt.state == HaltState.departed && !isCurrent
         ? ink.withValues(alpha: 0.45)
         : ink;
     final String actual = halt.actual?.trim() ?? '';
@@ -558,26 +444,28 @@ class _HaltRow extends StatelessWidget {
     // A not-yet-departed origin is still the current node on the rail.
     final bool here = isCurrent && halt.state == HaltState.arriving;
 
+    final Widget spine = CustomPaint(
+      painter: _SpinePainter(
+        pulse: pulse,
+        topFilled: reached,
+        bottomFilled: nextReached,
+        nodeFilled: reached,
+        isFirst: isFirst,
+        isLast: isLast,
+        showDate: showDate,
+        ink: ink,
+        surface: surface,
+      ),
+    );
+
     return IntrinsicHeight(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           SizedBox(
             width: _kSpineGutter,
-            child: CustomPaint(
-              painter: _SpinePainter(
-                topFilled: reached,
-                bottomFilled: nextReached,
-                nodeFilled: reached,
-                isCurrent: isCurrent,
-                isFirst: isFirst,
-                isLast: isLast,
-                showDate: showDate,
-                pulse: pulse,
-                ink: ink,
-                surface: surface,
-              ),
-            ),
+            // Each beat repaints this gutter alone, not the screen around it.
+            child: isCurrent ? RepaintBoundary(child: spine) : spine,
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -651,26 +539,26 @@ class _HaltRow extends StatelessWidget {
 /// Thin rail with a dot per stop. The current stop is the only one that moves.
 class _SpinePainter extends CustomPainter {
   _SpinePainter({
+    required this.pulse,
     required this.topFilled,
     required this.bottomFilled,
     required this.nodeFilled,
-    required this.isCurrent,
     required this.isFirst,
     required this.isLast,
     required this.showDate,
-    required this.pulse,
     required this.ink,
     required this.surface,
-  });
+  }) : super(repaint: pulse);
+
+  /// Drives the halo on the current stop; null everywhere else.
+  final Animation<double>? pulse;
 
   final bool topFilled;
   final bool bottomFilled;
   final bool nodeFilled;
-  final bool isCurrent;
   final bool isFirst;
   final bool isLast;
   final bool showDate;
-  final double pulse;
   final Color ink;
   final Color surface;
 
@@ -700,11 +588,11 @@ class _SpinePainter extends CustomPainter {
     if (!isFirst) bar(0, cy - _dot, topFilled);
     if (!isLast) bar(cy + _dot, size.height, bottomFilled);
 
-    if (isCurrent) {
+    if (pulse case Animation<double>(value: final double beat)) {
       canvas.drawCircle(
         Offset(cx, cy),
-        _dot + 5 + 2 * pulse,
-        Paint()..color = _kMint.withValues(alpha: 0.18 * (1 - pulse * 0.6)),
+        _dot + 5 + 2 * beat,
+        Paint()..color = _kMint.withValues(alpha: 0.18 * (1 - beat * 0.6)),
       );
       canvas.drawCircle(Offset(cx, cy), _dot, Paint()..color = _kMint);
       return;
@@ -729,7 +617,6 @@ class _SpinePainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _SpinePainter old) {
     return old.pulse != pulse ||
-        old.isCurrent != isCurrent ||
         old.topFilled != topFilled ||
         old.bottomFilled != bottomFilled ||
         old.nodeFilled != nodeFilled ||

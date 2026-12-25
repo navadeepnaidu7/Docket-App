@@ -7,6 +7,7 @@ import 'package:docket/features/tickets/domain/bus_pass_models.dart';
 import 'package:docket/features/tickets/domain/pass_status.dart';
 import 'package:docket/features/tickets/presentation/bus/bus_pass_theme.dart';
 import 'package:docket/features/tickets/presentation/bus/bus_ticket_face.dart';
+import 'package:docket/features/tickets/presentation/pass_face_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,9 +23,10 @@ void main() {
     );
     await tester.runAsync(() async {
       GoogleFonts.config.allowRuntimeFetching = false;
-      BusPassType.warmUp();
+      PassFaceType.time(Colors.white);
+      PassFaceType.small(Colors.white);
       BusPassType.nameLight(Colors.white);
-      BusPassType.name(Colors.white);
+      PassFaceType.name(Colors.white);
       await GoogleFonts.pendingFonts();
     });
     tester.view.devicePixelRatio = 1;
@@ -72,7 +74,7 @@ void main() {
                   width: width,
                   height: width / WalletCardMetrics.ticketAspect,
                   child: WalletCardCanvas(
-                    designSize: BusPassMetrics.canvas,
+                    designSize: PassFaceMetrics.canvas,
                     child: BusTicketFace(
                       pass: pass,
                       clock: () => DateTime(2026, 8, 20, 7),

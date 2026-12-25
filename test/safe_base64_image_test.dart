@@ -1,12 +1,25 @@
+import 'dart:convert';
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:docket/core/wallet/wallet_startup.dart';
 import 'package:docket/shared/widgets/safe_base64_image.dart';
 
 /// A 1x1 transparent PNG.
 const String _validPng =
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAC'
     'hwGA60e6kgAAAABJRU5ErkJggg==';
+
+Future<String> _png(int width, int height) async {
+  final ui.PictureRecorder recorder = ui.PictureRecorder();
+  Canvas(recorder).drawColor(const Color(0xFF336699), BlendMode.src);
+  final ui.Image image = await recorder.endRecording().toImage(width, height);
+  final data = (await image.toByteData(format: ui.ImageByteFormat.png))!;
+  image.dispose();
+  return base64Encode(data.buffer.asUint8List());
+}
 
 Future<void> _mount(WidgetTester tester, String payload) {
   return tester.pumpWidget(
@@ -26,7 +39,7 @@ Future<void> _mount(WidgetTester tester, String payload) {
 }
 
 void main() {
-  testWidgets('prepared portrait uses the same bytes on its first build', (
+  testWidgets('prepared portrait is the same cache entry on its first build', (
     tester,
   ) async {
     final large = _validPng + List.filled(70 * 1024, ' ').join();
@@ -36,11 +49,60 @@ void main() {
     await _mount(tester, large);
     final image = tester.widget<Image>(find.byType(Image));
     expect(
-      identical((image.image as MemoryImage).bytes, prepared!.bytes),
-      isTrue,
+      await image.image.obtainKey(ImageConfiguration.empty),
+      await prepared!.obtainKey(ImageConfiguration.empty),
     );
     SafeBase64Image.clearPrepared();
   });
+
+  testWidgets('the launch warm-up leaves nothing to decode on first build', (
+    tester,
+  ) async {
+    final String portrait = (await tester.runAsync(() => _png(300, 384)))!;
+    await tester.runAsync(
+      () async => warmWalletImage((await SafeBase64Image.prepare(portrait))!),
+    );
+    final int decoded = imageCache.currentSize;
+    await _mount(tester, portrait);
+    // Painted on the first frame, before any codec could have run.
+    expect(tester.widget<RawImage>(find.byType(RawImage)).image, isNotNull);
+    expect(imageCache.currentSize, decoded);
+    SafeBase64Image.clearPrepared();
+  });
+
+  testWidgets('sized portraits decode small and unsized ones in full', (
+    tester,
+  ) async {
+    final String large = (await tester.runAsync(() => _png(1500, 2000)))!;
+    final String small = (await tester.runAsync(() => _png(300, 384)))!;
+
+    Future<(int, int)> decodedSize(String payload, {double? width}) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SafeBase64Image(
+            key: UniqueKey(),
+            base64: payload,
+            width: width,
+          ),
+        ),
+      );
+      for (int i = 0; i < 100; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+        final Iterable<RawImage> raw = tester.widgetList(find.byType(RawImage));
+        final ui.Image? image = raw.isEmpty ? null : raw.single.image;
+        if (image != null) return (image.width, image.height);
+      }
+      fail('The portrait never decoded.');
+    }
+
+    expect(await decodedSize(large, width: 68), (480, 640));
+    expect(await decodedSize(large), (1500, 2000));
+    expect(await decodedSize(small, width: 68), (300, 384));
+  });
+
   testWidgets('large decode completes without overwriting a newer payload', (
     WidgetTester tester,
   ) async {

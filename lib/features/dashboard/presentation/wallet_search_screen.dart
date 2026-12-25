@@ -51,7 +51,9 @@ class WalletSearchScreen extends ConsumerWidget {
       loadingDocuments: ref.watch(walletLoadingProvider),
       loadingPasses: loadingPasses,
       passesError: passesError,
-      demoPasses: ref.watch(devFlagsProvider).isMockPassesActive,
+      demoPasses: ref.watch(
+        devFlagsProvider.select((flags) => flags.isMockPassesActive),
+      ),
       onRetry: () => ref.read(passListProvider.notifier).refresh(),
       onOpen: (entry) {
         if (entry.item case WalletPassItem pass) {
@@ -326,65 +328,54 @@ class _SearchRow extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppTheme.radiusCard),
         border: Border.all(color: AppTokens.hairline(scheme)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: onOpen,
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (!isPass)
-                      WalletDocMark(item: item)
-                    else
-                      SizedBox(
-                        width: 34,
-                        height: 28,
-                        child: Icon(switch (item.kind) {
-                          PassKind.train => Icons.train_outlined,
-                          PassKind.movie => Icons.movie_outlined,
-                          PassKind.bus => Icons.directions_bus_outlined,
-                          PassKind.flight => Icons.flight_outlined,
-                        }, color: scheme.onSurface),
-                      ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(entry.title, style: theme.textTheme.titleSmall),
-                          if (entry.subtitle.isNotEmpty) ...[
-                            const SizedBox(height: 4),
-                            Text(
-                              entry.subtitle,
-                              style: theme.textTheme.bodyMedium,
-                            ),
-                          ],
-                          if (entry.scope == WalletSearchScope.archive) ...[
-                            const SizedBox(height: 6),
-                            Text(
-                              'Archived',
-                              style: theme.textTheme.labelMedium,
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Icon(
-                      Icons.chevron_right_rounded,
-                      color: AppTokens.secondaryLabel(scheme),
-                    ),
-                  ],
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onOpen,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (!isPass)
+                  WalletDocMark(item: item)
+                else
+                  SizedBox(
+                    width: 34,
+                    height: 28,
+                    child: Icon(switch (item.kind) {
+                      PassKind.train => Icons.train_outlined,
+                      PassKind.movie => Icons.movie_outlined,
+                      PassKind.bus => Icons.directions_bus_outlined,
+                      PassKind.flight => Icons.flight_outlined,
+                    }, color: scheme.onSurface),
+                  ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(entry.title, style: theme.textTheme.titleSmall),
+                      if (entry.subtitle.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(entry.subtitle, style: theme.textTheme.bodyMedium),
+                      ],
+                      if (entry.scope == WalletSearchScope.archive) ...[
+                        const SizedBox(height: 6),
+                        Text('Archived', style: theme.textTheme.labelMedium),
+                      ],
+                    ],
+                  ),
                 ),
-              ),
+                const SizedBox(width: 8),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  color: AppTokens.secondaryLabel(scheme),
+                ),
+              ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }

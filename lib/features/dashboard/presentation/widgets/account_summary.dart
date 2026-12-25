@@ -8,6 +8,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import '../../../../core/assets/app_assets.dart';
 import '../../../../core/format/date_names.dart';
 import '../../../../core/haptics/haptic_service.dart';
+import '../../../../core/motion/drift_clock.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../shared/widgets/bounce_tap.dart';
 import '../../../ids/domain/id_document.dart';
@@ -44,7 +45,7 @@ class AccountSummary extends StatefulWidget {
 }
 
 class _AccountSummaryState extends State<AccountSummary>
-    with TickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver, AmbientDrift {
   /// Delay between consecutive words entering.
   static const int _staggerMs = 55;
 
@@ -52,16 +53,14 @@ class _AccountSummaryState extends State<AccountSummary>
   static const int _wordMs = 700;
 
   late final AnimationController _reveal = AnimationController(vsync: this);
-  late final AnimationController _sheen = AnimationController(
-    vsync: this,
-    duration: const Duration(seconds: 6),
-  );
+
+  /// There and back across an accent phrase.
+  static const Duration _sheenPeriod = Duration(seconds: 12);
   bool _started = false;
 
   @override
   void dispose() {
     _reveal.dispose();
-    _sheen.dispose();
     super.dispose();
   }
 
@@ -73,7 +72,6 @@ class _AccountSummaryState extends State<AccountSummary>
       return;
     }
     _reveal.duration = Duration(milliseconds: slots * _staggerMs + _wordMs);
-    _sheen.repeat(reverse: true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _reveal.forward(from: 0);
     });
@@ -140,7 +138,7 @@ class _AccountSummaryState extends State<AccountSummary>
               ringColor: page,
               // A slot late, so the stack sharpens after the word before it.
               reveal: _slot(slot + 1, slots),
-              idle: !reduced,
+              drift: reduced ? null : drift,
             ),
           ),
         );
@@ -213,10 +211,12 @@ class _AccountSummaryState extends State<AccountSummary>
     Widget word = Text(text, style: style);
     if (gradient != null) {
       word = AnimatedBuilder(
-        animation: _sheen,
+        animation: drift,
         child: word,
         builder: (BuildContext context, Widget? child) {
-          final double t = Curves.easeInOut.transform(_sheen.value);
+          final double t = Curves.easeInOut.transform(
+            1 - (2 * drift.loop(_sheenPeriod) - 1).abs(),
+          );
           return ShaderMask(
             blendMode: BlendMode.srcIn,
             shaderCallback: (Rect r) =>
@@ -502,14 +502,16 @@ class AppIconStack extends StatefulWidget {
     required this.apps,
     required this.ringColor,
     required this.reveal,
-    this.idle = true,
+    this.drift,
     this.size = 32,
   });
 
   final List<SummaryApp> apps;
   final Color ringColor;
   final Animation<double> reveal;
-  final bool idle;
+
+  /// Moves the icons at rest. Without one they sit still.
+  final DriftClock? drift;
   final double size;
 
   static const int maxShown = 4;
@@ -520,10 +522,8 @@ class AppIconStack extends StatefulWidget {
 
 class _AppIconStackState extends State<AppIconStack>
     with TickerProviderStateMixin {
-  late final AnimationController _drift = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 3600),
-  );
+  static const Duration _driftPeriod = Duration(milliseconds: 3600);
+
   late final AnimationController _hop = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 760),
@@ -535,14 +535,7 @@ class _AppIconStackState extends State<AppIconStack>
   );
 
   @override
-  void initState() {
-    super.initState();
-    if (widget.idle) _drift.repeat();
-  }
-
-  @override
   void dispose() {
-    _drift.dispose();
     _hop.dispose();
     _press.dispose();
     super.dispose();
@@ -579,9 +572,9 @@ class _AppIconStackState extends State<AppIconStack>
         ),
     ];
 
-    final Listenable motion = Listenable.merge(<Listenable>[
+    final Listenable motion = Listenable.merge(<Listenable?>[
       widget.reveal,
-      _drift,
+      widget.drift,
       _hop,
       _press,
     ]);
@@ -632,9 +625,11 @@ class _AppIconStackState extends State<AppIconStack>
     final double fade = r;
 
     // Idle drift, out of phase per icon.
-    final double phase = _drift.value * 2 * math.pi + k * 1.3;
-    final double driftY = widget.idle ? math.sin(phase) * 0.8 : 0;
-    final double driftTurn = widget.idle ? math.sin(phase + 1.1) * 0.012 : 0;
+    final DriftClock? drift = widget.drift;
+    final double phase =
+        (drift?.loop(_driftPeriod) ?? 0) * 2 * math.pi + k * 1.3;
+    final double driftY = drift == null ? 0 : math.sin(phase) * 0.8;
+    final double driftTurn = drift == null ? 0 : math.sin(phase + 1.1) * 0.012;
 
     // Tap hop travels left to right.
     final double h0 = k * 0.12;

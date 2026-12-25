@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/async/serial_queue.dart';
 import '../../../core/storage/secure_document_store.dart';
 
 class WalletOrderController extends StateNotifier<List<String>> {
@@ -7,7 +8,7 @@ class WalletOrderController extends StateNotifier<List<String>> {
   static const _storageKey = 'wallet_items_order';
   bool isLoaded = false;
   Future<void>? _loadFuture;
-  Future<void> _saveQueue = Future<void>.value();
+  final SerialQueue _saves = SerialQueue();
   List<String>? _pendingOrder;
 
   Future<void> loadOrder() => _loadFuture ??= _loadOrder();
@@ -29,14 +30,13 @@ class WalletOrderController extends StateNotifier<List<String>> {
     if (!mounted) return;
     if (!isLoaded) _pendingOrder = order;
     state = order;
-    final save = _saveQueue.then((_) async {
+    _saves.run(() async {
       if (!isLoaded && _loadFuture != null) await _loadFuture;
       await SecureDocumentStore.writeList(_storageKey, order);
-    });
-    _saveQueue = save.catchError((_) {});
+    }).ignore();
     // UI callers are fire-and-forget. A keystore failure must not become an
-    // unhandled startup error or poison subsequent ordering writes.
-    await _saveQueue;
+    // unhandled startup error, so wait on the queue rather than this save.
+    await _saves.idle;
   }
 
   /// Records a newly added item's position in the carousel.

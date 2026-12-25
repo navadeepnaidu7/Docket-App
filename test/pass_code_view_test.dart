@@ -4,8 +4,8 @@ import 'package:barcode_widget/barcode_widget.dart';
 import 'package:docket/features/tickets/domain/bus_pass_models.dart';
 import 'package:docket/features/tickets/domain/movie_pass_models.dart';
 import 'package:docket/features/tickets/domain/pass_code.dart';
-import 'package:docket/features/tickets/presentation/bus/bus_ticket_code_screen.dart';
-import 'package:docket/features/tickets/presentation/movie/movie_ticket_code_screen.dart';
+import 'package:docket/features/tickets/domain/pass_catalog.dart';
+import 'package:docket/features/tickets/presentation/pass_code_screen.dart';
 import 'package:docket/features/tickets/presentation/pass_code_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -160,7 +160,7 @@ void main() {
     testWidgets('movie renders the pass QR', (WidgetTester tester) async {
       await _pump(
         tester,
-        MovieTicketCodeScreen(pass: _movie(codePayload: 'BMSQR-1')),
+        PassCodeScreen.forPass(MoviePassItem(_movie(codePayload: 'BMSQR-1'))),
       );
       expect(find.byType(QrImageView), findsOneWidget);
     });
@@ -170,8 +170,8 @@ void main() {
     ) async {
       await _pump(
         tester,
-        MovieTicketCodeScreen(
-          pass: _movie(codePayload: 'BMSQR-1', codeFormat: 'code128'),
+        PassCodeScreen.forPass(
+          MoviePassItem(_movie(codePayload: 'BMSQR-1', codeFormat: 'code128')),
         ),
       );
       expect(find.byType(BarcodeWidget), findsOneWidget);
@@ -181,7 +181,7 @@ void main() {
     testWidgets('movie draws nothing scannable without a payload', (
       WidgetTester tester,
     ) async {
-      await _pump(tester, MovieTicketCodeScreen(pass: _movie()));
+      await _pump(tester, PassCodeScreen.forPass(MoviePassItem(_movie())));
       expect(find.byType(QrImageView), findsNothing);
       expect(find.byType(BarcodeWidget), findsNothing);
       expect(find.byType(PassCodeView), findsNothing);
@@ -190,7 +190,7 @@ void main() {
     testWidgets('bus renders the pass QR', (WidgetTester tester) async {
       await _pump(
         tester,
-        BusTicketCodeScreen(pass: _bus(codePayload: 'RBQR-1')),
+        PassCodeScreen.forPass(BusPassItem(_bus(codePayload: 'RBQR-1'))),
       );
       expect(find.byType(QrImageView), findsOneWidget);
     });
@@ -198,7 +198,7 @@ void main() {
     testWidgets('bus draws nothing scannable without a payload', (
       WidgetTester tester,
     ) async {
-      await _pump(tester, BusTicketCodeScreen(pass: _bus()));
+      await _pump(tester, PassCodeScreen.forPass(BusPassItem(_bus())));
       expect(find.byType(PassCodeView), findsNothing);
     });
   });

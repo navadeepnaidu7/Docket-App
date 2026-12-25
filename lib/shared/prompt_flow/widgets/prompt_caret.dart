@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 /// Shared caret-line motion for slot dashes and free-text underlines.
@@ -83,5 +85,67 @@ class PromptCaretLine extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// Focus and blink shared by the inputs that draw [PromptCaret] themselves.
+mixin PromptCaretState<T extends StatefulWidget>
+    on State<T>, SingleTickerProviderStateMixin<T> {
+  final FocusNode focus = FocusNode();
+  late final AnimationController blink = AnimationController(
+    vsync: this,
+    duration: PromptCaret.period,
+  );
+  Timer? _focusTimer;
+
+  /// Whether a focused input still has somewhere to put a character.
+  bool get acceptsInput => true;
+
+  @override
+  void initState() {
+    super.initState();
+    focus.addListener(syncBlink);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _requestFocus());
+  }
+
+  void _requestFocus() {
+    if (!mounted) return;
+    _focusTimer?.cancel();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      focus.requestFocus();
+      return;
+    }
+    // Focusing during the step slide drops the first keystroke and janks the
+    // incoming motion.
+    _focusTimer = Timer(const Duration(milliseconds: 280), () {
+      if (mounted) focus.requestFocus();
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    syncBlink();
+  }
+
+  void syncBlink() {
+    if (focus.hasFocus &&
+        acceptsInput &&
+        !MediaQuery.disableAnimationsOf(context)) {
+      if (!blink.isAnimating) blink.repeat();
+    } else {
+      blink.stop();
+      blink.value = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _focusTimer?.cancel();
+    focus
+      ..removeListener(syncBlink)
+      ..dispose();
+    blink.dispose();
+    super.dispose();
   }
 }

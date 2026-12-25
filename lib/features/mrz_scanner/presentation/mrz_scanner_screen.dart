@@ -1,20 +1,14 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:ui' as ui;
 
-import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:image_picker/image_picker.dart';
 
 import '../../../core/haptics/haptic_service.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../shared/widgets/scan_morph/scan_morph_shaders.dart';
 import '../../../shared/widgets/scan_morph/scan_morph_stage.dart';
 import '../../../shared/widgets/scanner/scanner_camera.dart';
-import '../../../shared/widgets/scanner/scanner_card_bloom.dart';
-import '../../../shared/widgets/scanner/scanner_chrome.dart';
-import '../../../shared/widgets/scanner/scanner_cropper.dart';
+import '../../../shared/widgets/scanner/scanner_capture.dart';
 import '../../../shared/widgets/scanner/scanner_message_view.dart';
 import '../application/mrz_scanner_service.dart';
 import '../domain/mrz_result.dart';
@@ -32,37 +26,21 @@ class _MrzScannerScreenState extends State<MrzScannerScreen>
     with
         WidgetsBindingObserver,
         SingleTickerProviderStateMixin,
-        ScannerCamera<MrzScannerScreen> {
+        ScannerCamera<MrzScannerScreen>,
+        ScannerCapture<MrzScannerScreen> {
   /// Drives the automatic capture loop alongside the manual shutter.
   Timer? _autoScan;
   int _attempts = 0;
-  String? _capturedImagePath;
   final ScanMorphController _morphController = ScanMorphController();
   ui.Image? _capturedImage;
   double _capturedAspect = 1.42;
   MrzResult? _verifiedResult;
 
-  late final AnimationController _bloomCtrl;
-  ui.Image? _bloomCardImage;
-  double _liveAura = 0.0;
-
-  static const double _passportAspect = 1.42;
-
   @override
-  void initState() {
-    super.initState();
-    _bloomCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 520),
-    );
-    unawaited(ScanMorphShaders.warmUp());
-    requestPermissionAndInit();
-  }
+  double get guideAspect => 1.42;
 
   @override
   void dispose() {
-    _bloomCardImage?.dispose();
-    _bloomCtrl.dispose();
     _capturedImage?.dispose();
     _morphController.dispose();
     // MrzScannerService owns an app-lifetime recogniser; nothing to close.
@@ -92,13 +70,6 @@ class _MrzScannerScreenState extends State<MrzScannerScreen>
     _autoScan = null;
   }
 
-  void _resetBloom() {
-    _bloomCtrl.stop();
-    _bloomCtrl.value = 0.0;
-    _bloomCardImage?.dispose();
-    _bloomCardImage = null;
-  }
-
   Future<void> _capture({bool auto = false}) async {
     if (capturing || pickingMedia || !cameraReady) return;
     final Size screenSize = MediaQuery.sizeOf(context);
@@ -106,102 +77,59 @@ class _MrzScannerScreenState extends State<MrzScannerScreen>
     capturing = true;
     if (!auto) {
       HapticService.impact();
-      setState(() => _liveAura = 0.85);
+      setState(() => liveAura = 0.85);
     }
 
-    String? rawShotPath;
-    String? croppedPath;
-    ui.Image? croppedImage;
+    String? shotPath;
+    ui.Image? shotImage;
     try {
-      final xFile = await camera!.takePicture();
-      rawShotPath = xFile.path;
-
       // Isolate strictly the aligned passport photo page so Pass 2's bottom
       // 22% crop hits the actual MRZ lines instead of background clutter.
-      final CroppedCardCapture? cropped = await cropCardFromCameraPhoto(
-        sourcePath: rawShotPath,
+      final ScannerShot? shot = await takeAlignedShot(
         screenSize: screenSize,
-        aspectRatio: _passportAspect,
         bleedFraction: 0.03,
-        writeTempFile: true,
         tempPrefix: 'mrz_page',
       );
-      if (!mounted) {
-        cropped?.image.dispose();
-        await deleteScanFile(cropped?.tempPath);
-        await deleteScanFile(rawShotPath);
-        return;
-      }
+      if (shot == null) return;
+      shotPath = shot.path;
+      shotImage = shot.image;
 
-      late final String readPath;
-      if (cropped != null && cropped.tempPath != null) {
-        croppedPath = cropped.tempPath;
-        croppedImage = cropped.image;
-        readPath = croppedPath!;
-        unawaited(deleteScanFile(rawShotPath));
-        rawShotPath = null;
-      } else {
-        cropped?.image.dispose();
-        readPath = rawShotPath;
-        rawShotPath = null;
-      }
-
-      final result = await MrzScannerService.processImage(readPath);
-      if (!mounted) {
-        croppedImage?.dispose();
-        await deleteScanFile(croppedPath);
-        return;
-      }
-      if (result != null) {
+      final result = await MrzScannerService.processImage(shot.path);
+      if (mounted && result != null) {
+        shotPath = null;
+        shotImage = null;
         unawaited(stopReading());
-        _capturedImagePath = readPath;
         await _finishWithMatch(
           result: result,
-          imagePath: readPath,
-          bloomImage: croppedImage,
+          imagePath: shot.path,
+          bloomImage: shot.image,
           reduceMotion: reduceMotion,
         );
-        croppedImage = null;
-        croppedPath = null;
-      } else if (auto) {
-        croppedImage?.dispose();
-        await deleteScanFile(croppedPath);
-        _attempts++;
-        if (_attempts >= 8) {
-          unawaited(stopReading());
-          setState(() {
-            phase = ScanPhase.error;
-            errorMessage =
-                'Could not read the passport.\nLay it flat in good light, '
-                'with the two lines of code at the bottom inside the frame.';
-            _liveAura = 0.0;
-          });
-        }
-      } else {
-        croppedImage?.dispose();
-        await deleteScanFile(croppedPath);
-        setState(() {
-          phase = ScanPhase.error;
-          errorMessage =
-              'Could not detect passport data.\nEnsure the passport is flat, well-lit, and fully visible.';
-          _liveAura = 0.0;
-        });
+        return;
+      }
+      shotImage?.dispose();
+      shotImage = null;
+      await deleteScanFile(shotPath);
+      if (!mounted) return;
+      if (!auto) {
+        failScan(
+          'Could not detect passport data.\nEnsure the passport is flat, well-lit, and fully visible.',
+        );
+      } else if (++_attempts >= 8) {
+        unawaited(stopReading());
+        failScan(
+          'Could not read the passport.\nLay it flat in good light, '
+          'with the two lines of code at the bottom inside the frame.',
+        );
       }
     } catch (_) {
-      croppedImage?.dispose();
-      await deleteScanFile(rawShotPath);
-      await deleteScanFile(croppedPath);
-      if (mounted && !auto) {
-        setState(() {
-          phase = ScanPhase.error;
-          errorMessage = 'Capture failed. Please try again.';
-          _liveAura = 0.0;
-        });
-      }
+      shotImage?.dispose();
+      await deleteScanFile(shotPath);
+      if (mounted && !auto) failScan('Capture failed. Please try again.');
     } finally {
       capturing = false;
       if (mounted && phase == ScanPhase.scanning && !auto) {
-        setState(() => _liveAura = 0.0);
+        setState(() => liveAura = 0.0);
       }
     }
   }
@@ -214,58 +142,34 @@ class _MrzScannerScreenState extends State<MrzScannerScreen>
 
     String? tempCopy;
     try {
-      unawaited(stopReading());
-      await setTorch(false);
-      final XFile? picked = await ImagePicker().pickImage(
-        source: ImageSource.gallery,
-      );
-      if (!mounted) return;
-      if (picked == null) {
-        if (phase == ScanPhase.scanning) unawaited(startReading());
-        return;
-      }
-
-      capturing = true;
-      HapticService.impact();
-      tempCopy = await copyPickedImageToTemp(picked.path, prefix: 'mrz_pick');
+      tempCopy = await pickPhotoCopy('mrz_pick');
+      if (tempCopy == null) return;
       final result = await MrzScannerService.processImage(tempCopy);
+      if (result == null || !mounted) {
+        await deleteScanFile(tempCopy);
+        if (mounted) {
+          failScan(
+            'Could not find the passport code in that photo.\nMake sure both bottom lines are crisp and unobstructed.',
+          );
+        }
+        return;
+      }
+      final ui.Image decoded = await decodeScanFile(tempCopy);
       if (!mounted) {
+        decoded.dispose();
         await deleteScanFile(tempCopy);
         return;
       }
-      if (result != null) {
-        _capturedImagePath = tempCopy;
-        final Uint8List bytes = await File(tempCopy).readAsBytes();
-        final ui.Image decoded = await decodeImageFromList(bytes);
-        if (!mounted) {
-          decoded.dispose();
-          return;
-        }
-        await _finishWithMatch(
-          result: result,
-          imagePath: tempCopy,
-          bloomImage: decoded,
-          reduceMotion: reduceMotion,
-        );
-        tempCopy = null;
-      } else {
-        await deleteScanFile(tempCopy);
-        setState(() {
-          phase = ScanPhase.error;
-          errorMessage =
-              'Could not find the passport code in that photo.\nMake sure both bottom lines are crisp and unobstructed.';
-          _liveAura = 0.0;
-        });
-      }
+      await _finishWithMatch(
+        result: result,
+        imagePath: tempCopy,
+        bloomImage: decoded,
+        reduceMotion: reduceMotion,
+      );
+      tempCopy = null;
     } catch (_) {
       await deleteScanFile(tempCopy);
-      if (mounted) {
-        setState(() {
-          phase = ScanPhase.error;
-          errorMessage = 'Could not read that photo. Try another one.';
-          _liveAura = 0.0;
-        });
-      }
+      if (mounted) failScan('Could not read that photo. Try another one.');
     } finally {
       capturing = false;
       pickingMedia = false;
@@ -281,9 +185,7 @@ class _MrzScannerScreenState extends State<MrzScannerScreen>
   }) async {
     HapticService.success();
     await setTorch(false);
-    final MrzResult resolved = result.copyWith(
-      capturedImagePath: _capturedImagePath ?? imagePath,
-    );
+    final MrzResult resolved = result.copyWith(capturedImagePath: imagePath);
     if (reduceMotion) {
       bloomImage?.dispose();
       if (mounted) Navigator.of(context).pop(resolved);
@@ -293,48 +195,37 @@ class _MrzScannerScreenState extends State<MrzScannerScreen>
     try {
       // Split-second prismatic recognition bloom right inside the passport window.
       if (bloomImage != null) {
-        _bloomCardImage?.dispose();
-        setState(() {
-          _bloomCardImage = bloomImage;
-          _liveAura = 1.0;
-        });
-        _bloomCtrl.value = 0.0;
-        await _bloomCtrl.animateTo(
-          0.48,
-          duration: const Duration(milliseconds: 340),
-          curve: Curves.easeOutCubic,
-        );
+        liveAura = 1.0;
+        await playBloom(bloomImage);
         if (!mounted) return;
       }
 
       // The morph keeps the pixels already decoded for the bloom, which
       // disposes its own handle.
       final ui.Image decoded =
-          bloomImage?.clone() ??
-          await decodeImageFromList(await File(imagePath).readAsBytes());
+          bloomImage?.clone() ?? await decodeScanFile(imagePath);
       if (!mounted) {
         decoded.dispose();
         return;
       }
-      _resetBloom();
+      resetBloom();
       _capturedImage?.dispose();
       _capturedImage = decoded;
       _capturedAspect = (decoded.width / decoded.height).clamp(0.65, 1.85);
       _verifiedResult = resolved;
       setState(() => phase = ScanPhase.morphing);
     } catch (_) {
-      _resetBloom();
+      resetBloom();
       if (mounted) Navigator.of(context).pop(resolved);
     }
   }
 
   void _retake() {
-    _resetBloom();
+    resetBloom();
     setState(() {
       phase = ScanPhase.scanning;
-      _capturedImagePath = null;
       errorMessage = '';
-      _liveAura = 0.0;
+      liveAura = 0.0;
     });
     unawaited(cameraReady ? startReading() : initCamera());
   }
@@ -426,85 +317,17 @@ class _MrzScannerScreenState extends State<MrzScannerScreen>
 
   // ── SCANNING STATE ─────────────────────────────────────────────────────────
 
-  Widget _buildScanning() {
-    final CameraController? controller = camera;
-    if (controller == null || !controller.value.isInitialized) {
-      return const Center(
-        child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-      );
-    }
-    final Size screenSize = MediaQuery.sizeOf(context);
-    final double safeTop = MediaQuery.paddingOf(context).top;
-    final Rect pageRect = scannerGuideRect(
-      screenSize,
-      aspectRatio: _passportAspect,
-    );
-
-    return Stack(
-      fit: StackFit.expand,
-      children: <Widget>[
-        ScannerCameraView(controller: controller),
-        const CustomPaint(
-          painter: ScannerAlignmentScrim(aspectRatio: _passportAspect),
-        ),
-        AnimatedBuilder(
-          animation: _bloomCtrl,
-          builder: (BuildContext context, Widget? _) {
-            return ScannerCardBloomOverlay(
-              cardRect: pageRect,
-              cornerRadius: 18.0,
-              liveAura: _liveAura,
-              bloomProgress: _bloomCtrl.value,
-              cardImage: _bloomCardImage,
-            );
-          },
-        ),
-        Positioned(
-          top: 0,
-          left: 0,
-          right: 0,
-          child: ScannerTopBar(onBack: _close),
-        ),
-        Positioned(
-          top: safeTop + 56,
-          left: 28,
-          right: 28,
-          bottom: screenSize.height - pageRect.top + 22,
-          child: const Align(
-            alignment: Alignment.bottomCenter,
-            child: ScannerInstructionHeader(
-              title: 'Scan passport',
-              subtitle: 'Position the photo page inside the frame.',
-            ),
-          ),
-        ),
-        Positioned(
-          top: pageRect.bottom + 20,
-          left: 28,
-          right: 28,
-          child: ScannerStatusPill(
-            text: capturing ? 'Reading passport…' : 'Looking for the MRZ strip',
-            locked: _liveAura > 0.5,
-          ),
-        ),
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
-          child: ScannerActionDock(
-            onCapture: () => _capture(auto: false),
-            onPickMedia: _pickFromGallery,
-            onToggleFlash: toggleTorch,
-            flashOn: torchOn,
-            flashAvailable: torchSupported,
-            busy: capturing || pickingMedia,
-            secondaryLabel: 'Enter manually',
-            onSecondaryTap: _close,
-          ),
-        ),
-      ],
-    );
-  }
+  Widget _buildScanning() => buildViewfinder(
+    title: 'Scan passport',
+    subtitle: 'Position the photo page inside the frame.',
+    status: capturing ? 'Reading passport…' : 'Looking for the MRZ strip',
+    statusLocked: liveAura > 0.5,
+    onBack: _close,
+    onCapture: _capture,
+    onPickMedia: _pickFromGallery,
+    secondaryLabel: 'Enter manually',
+    onSecondaryTap: _close,
+  );
 
   // ── MESSAGES ───────────────────────────────────────────────────────────────
 

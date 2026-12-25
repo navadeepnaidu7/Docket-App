@@ -3,7 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../../domain/flight_format.dart';
 import '../../domain/flight_pass_models.dart';
 import '../../domain/pass_status.dart';
-import '../train/train_journey_status.dart';
+import '../journey_clock.dart';
 
 /// How a status line or feed row should be coloured.
 enum FlightStatusTone { neutral, positive, warning, live }
@@ -107,15 +107,19 @@ FlightJourneyStatus resolveFlightJourneyStatus(FlightPass pass, DateTime now) {
     if (arrival == null) {
       return const FlightJourneyStatus(lead: '', emphasis: 'In the air');
     }
-    final Duration left = arrival.instant.difference(now);
+    final StatusLine line = arrivalCountdown(
+      arrival.instant.difference(now),
+      soon: 'Landing',
+      ahead: 'Lands in',
+    );
     final int? late = live == null ? null : flightArrivalDelayMinutes(pass);
     return FlightJourneyStatus(
-      lead: left.inMinutes < 1 ? 'Landing' : 'Lands in',
-      emphasis: left.inMinutes < 1 ? 'now' : formatTrainMinutes(left.inMinutes),
+      lead: line.lead,
+      emphasis: line.emphasis,
       detail: late != null && late >= kFlightDelayThresholdMinutes
           ? '$late min late'
           : '',
-      progress: _progress(departure, arrival, now),
+      progress: journeyProgress(departure?.instant, arrival.instant, now),
       tone: live == null ? FlightStatusTone.neutral : FlightStatusTone.live,
     );
   }
@@ -152,28 +156,12 @@ FlightJourneyStatus resolveFlightJourneyStatus(FlightPass pass, DateTime now) {
   }
 
   // ── Countdown ──
-  final Duration left = departure.instant.difference(now);
-  final ({String lead, String emphasis}) line;
-  if (left.inMinutes < 1) {
-    line = (lead: 'Departs', emphasis: 'now');
-  } else {
-    // Both days in the airport's calendar, so "tomorrow" means tomorrow where
-    // the flight leaves from.
-    final DateTime here = now.toUtc().add(departure.offset);
-    final DateTime there = departure.local;
-    final int days = DateTime.utc(
-      there.year,
-      there.month,
-      there.day,
-    ).difference(DateTime.utc(here.year, here.month, here.day)).inDays;
-    if (days == 0 || left.inHours < 12) {
-      line = (lead: 'Departs in', emphasis: formatTrainMinutes(left.inMinutes));
-    } else if (days == 1) {
-      line = (lead: 'Departs', emphasis: 'tomorrow');
-    } else {
-      line = (lead: 'Departs in', emphasis: '$days days');
-    }
-  }
+  // Both days in the airport's calendar, so "tomorrow" means tomorrow where
+  // the flight leaves from.
+  final StatusLine line = departureCountdown(
+    departure.instant.difference(now),
+    calendarDaysBetween(now.toUtc().add(departure.offset), departure.local),
+  );
 
   final bool onTime =
       live != null &&
@@ -225,15 +213,6 @@ String _sentence(List<String> parts) {
     for (int i = 0; i < kept.length; i++)
       i == 0 ? kept[i] : kept[i][0].toLowerCase() + kept[i].substring(1),
   ].join(', ');
-}
-
-double _progress(AirportTime? departure, AirportTime arrival, DateTime now) {
-  if (departure == null) return 0;
-  final DateTime start = departure.instant;
-  if (!arrival.instant.isAfter(start)) return 0;
-  final double total = arrival.instant.difference(start).inSeconds.toDouble();
-  final double done = now.difference(start).inSeconds.toDouble();
-  return (done / total).clamp(0.0, 1.0).toDouble();
 }
 
 // ── Updates feed ────────────────────────────────────────────────────────────

@@ -9,10 +9,7 @@ import '../../tickets/application/api_providers.dart';
 import '../../tickets/application/pass_list_provider.dart';
 import '../../tickets/data/remote_pass_repository.dart';
 import '../../tickets/domain/pass_catalog.dart';
-import '../../tickets/presentation/ticket_detail_screen.dart';
-import '../../tickets/presentation/movie_pass_detail_screen.dart';
-import '../../tickets/presentation/bus/bus_pass_detail_screen.dart';
-import '../../tickets/presentation/flight/flight_pass_detail_screen.dart';
+import '../../tickets/presentation/open_pass.dart';
 import '../application/notification_service.dart';
 import '../application/notification_preferences_provider.dart';
 import '../domain/reminder_planner.dart';
@@ -202,12 +199,7 @@ class _NotificationRuntimeState extends ConsumerState<NotificationRuntime>
         if (!mounted) break;
         _pendingTaps.removeAt(0);
         if (item == null) continue;
-        final page = switch (item) {
-          TrainPassItem(:final ticket) => TicketDetailScreen(ticket: ticket),
-          MoviePassItem(:final pass) => MoviePassDetailScreen(pass: pass),
-          BusPassItem(:final pass) => BusPassDetailScreen(pass: pass),
-          FlightPassItem(:final pass) => FlightPassDetailScreen(pass: pass),
-        };
+        final page = passDetailScreen(item);
         await nav.push(MaterialPageRoute<void>(builder: (_) => page));
       }
     } finally {

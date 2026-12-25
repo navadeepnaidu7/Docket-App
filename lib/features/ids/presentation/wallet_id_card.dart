@@ -21,6 +21,7 @@ class WalletIdCard extends FlipTiltCard {
          front: () => IdCardRegistry.buildFront(document),
          back: () => IdCardRegistry.buildBack(document),
          sheen: _sheen,
+         lazyBack: true,
        );
 
   final IdDocument document;

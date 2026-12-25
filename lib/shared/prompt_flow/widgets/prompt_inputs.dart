@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -36,11 +35,8 @@ class PromptTextInput extends StatefulWidget {
 }
 
 class _PromptTextInputState extends State<PromptTextInput>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, PromptCaretState {
   late final TextEditingController _controller;
-  final FocusNode _focus = FocusNode();
-  late final AnimationController _blink;
-  Timer? _focusTimer;
   late int _lastLength;
 
   @override
@@ -48,38 +44,6 @@ class _PromptTextInputState extends State<PromptTextInput>
     super.initState();
     _controller = TextEditingController(text: widget.value);
     _lastLength = widget.value.length;
-    _blink = AnimationController(vsync: this, duration: PromptCaret.period);
-    _focus.addListener(_syncBlink);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _requestFocus());
-  }
-
-  void _requestFocus() {
-    if (!mounted) return;
-    _focusTimer?.cancel();
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _focus.requestFocus();
-      return;
-    }
-    _focusTimer = Timer(const Duration(milliseconds: 280), () {
-      if (mounted) _focus.requestFocus();
-    });
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _syncBlink();
-  }
-
-  void _syncBlink() {
-    final bool live =
-        _focus.hasFocus && !MediaQuery.disableAnimationsOf(context);
-    if (live) {
-      if (!_blink.isAnimating) _blink.repeat();
-    } else {
-      _blink.stop();
-      _blink.value = 0;
-    }
   }
 
   @override
@@ -93,11 +57,7 @@ class _PromptTextInputState extends State<PromptTextInput>
 
   @override
   void dispose() {
-    _focusTimer?.cancel();
-    _focus.removeListener(_syncBlink);
-    _focus.dispose();
     _controller.dispose();
-    _blink.dispose();
     super.dispose();
   }
 
@@ -158,7 +118,7 @@ class _PromptTextInputState extends State<PromptTextInput>
             children: <Widget>[
               TextField(
                 controller: _controller,
-                focusNode: _focus,
+                focusNode: focus,
                 showCursor: false,
                 cursorColor: Colors.transparent,
                 onChanged: _changed,
@@ -196,14 +156,14 @@ class _PromptTextInputState extends State<PromptTextInput>
                 child: IgnorePointer(
                   child: AnimatedBuilder(
                     animation: Listenable.merge(<Listenable>[
-                      _blink,
+                      blink,
                       _controller,
-                      _focus,
+                      focus,
                     ]),
                     builder: (BuildContext context, Widget? _) {
                       return PromptCaretLine(
-                        blink: _blink.value,
-                        focused: _focus.hasFocus,
+                        blink: blink.value,
+                        focused: focus.hasFocus,
                         reduced: MediaQuery.disableAnimationsOf(context),
                         ink: ink,
                         caretX: multiline

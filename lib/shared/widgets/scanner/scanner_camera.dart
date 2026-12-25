@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
@@ -83,7 +84,7 @@ mixin ScannerCamera<T extends StatefulWidget>
     final List<CameraDescription> cameras = await availableCameras();
     if (!mounted) return;
     if (cameras.isEmpty) {
-      _fail('No camera found on this device.');
+      failScan('No camera found on this device.');
       return;
     }
     final CameraController controller = CameraController(
@@ -103,11 +104,12 @@ mixin ScannerCamera<T extends StatefulWidget>
       setState(() => phase = ScanPhase.scanning);
       await startReading();
     } catch (e) {
-      if (mounted) _fail(cameraFailureMessage(e));
+      if (mounted) failScan(cameraFailureMessage(e));
     }
   }
 
-  void _fail(String message) => setState(() {
+  /// Swaps the viewfinder for the error view.
+  void failScan(String message) => setState(() {
     phase = ScanPhase.error;
     errorMessage = message;
   });
@@ -135,6 +137,9 @@ mixin ScannerCamera<T extends StatefulWidget>
     await setTorch(!torchOn);
   }
 }
+
+Future<ui.Image> decodeScanFile(String path) async =>
+    decodeImageFromList(await File(path).readAsBytes());
 
 /// Deletes a scanner's temporary file, ignoring one that is already gone.
 Future<void> deleteScanFile(String? path) async {

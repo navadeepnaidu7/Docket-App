@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 
+import '../../../core/motion/drift_clock.dart';
 import '../../../core/motion/smooth_curves.dart';
 import '../domain/card_surface.dart';
 import 'card_material.dart';
@@ -31,10 +32,7 @@ class LivingCardMaterial extends StatefulWidget {
 
 class _LivingCardMaterialState extends State<LivingCardMaterial>
     with TickerProviderStateMixin, WidgetsBindingObserver {
-  late final _time = AnimationController(
-    vsync: this,
-    duration: const Duration(seconds: 720),
-  );
+  final _time = DriftClock();
   late final _entrance = AnimationController(
     vsync: this,
     duration: stepSwitchDuration,
@@ -131,7 +129,7 @@ class _LivingCardMaterialState extends State<LivingCardMaterial>
 
   void _syncMotion() {
     if (_canInteract && !_reduced) {
-      if (!_time.isAnimating) _time.repeat();
+      _time.start();
       if (_entrance.value < 1 && !_entrance.isAnimating) {
         _entrance.animateTo(1, curve: strongEaseOut);
       }
@@ -197,7 +195,8 @@ class _LivingCardMaterialState extends State<LivingCardMaterial>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _scroll?.removeListener(_updateVisibility);
-    for (final controller in [_time, _entrance, _x, _y, _contact]) {
+    _time.dispose();
+    for (final controller in [_entrance, _x, _y, _contact]) {
       controller.dispose();
     }
     super.dispose();

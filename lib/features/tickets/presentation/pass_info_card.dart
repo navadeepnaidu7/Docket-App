@@ -1,13 +1,10 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/theme/app_theme.dart';
 import '../../../shared/widgets/detail_info_card.dart';
 import 'pass_typography.dart';
 
 /// A titled group of label/value rows on a pass detail screen.
-///
-/// Shared by the movie and bus detail screens. It was private to the movie
-/// screen and the bus screen was about to grow its own copy, which is how the
-/// two would have drifted a row-height at a time.
 ///
 /// Rows whose value is blank are dropped rather than rendered against a dash:
 /// a detail screen is a reference, and an empty row is noise on a card that is
@@ -16,18 +13,12 @@ class PassInfoCard extends StatelessWidget {
   const PassInfoCard({
     super.key,
     required this.title,
-    required this.ink,
-    required this.muted,
-    required this.isDark,
     required this.rows,
     this.stacked = false,
     this.valueColor,
   });
 
   final String title;
-  final Color ink;
-  final Color muted;
-  final bool isDark;
   final List<(String, String)> rows;
 
   /// Each row's label as the primary line with its value beneath, for rows
@@ -35,7 +26,7 @@ class PassInfoCard extends StatelessWidget {
   /// wrapped, and widening the column on one card broke the shared value edge.
   final bool stacked;
 
-  /// Colour for one row's value, or null for [ink]. Keyed by the row itself
+  /// Colour for one row's value, or null for the ink. Keyed by the row itself
   /// because blank rows are dropped, so an index would drift.
   final Color? Function(String label, String value)? valueColor;
 
@@ -46,40 +37,45 @@ class PassInfoCard extends StatelessWidget {
         .toList(growable: false);
     if (shown.isEmpty) return const SizedBox.shrink();
 
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final Color ink = scheme.onSurface;
+    final Color muted = AppTokens.secondaryLabel(scheme);
     return DetailInfoCard(
       title: title,
-      ink: ink,
-      isDark: isDark,
       children: <Widget>[
-        ...shown.map(
-          ((String, String) r) => Padding(
+        for (final (String, String) r in shown)
+          Padding(
             padding: const EdgeInsets.symmetric(vertical: 10),
-            child: stacked ? _stackedRow(r) : _row(r),
+            child: stacked ? _stackedRow(r, ink, muted) : _row(r, ink, muted),
           ),
-        ),
       ],
     );
   }
 
-  Color _valueInk((String, String) r) => valueColor?.call(r.$1, r.$2) ?? ink;
-
-  Widget _row((String, String) r) => Row(
+  Widget _row((String, String) r, Color ink, Color muted) => Row(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: <Widget>[
       SizedBox(width: 120, child: Text(r.$1, style: PassType.label(muted))),
-      Expanded(child: Text(r.$2, style: PassType.value(_valueInk(r)))),
+      Expanded(
+        child: Text(
+          r.$2,
+          style: PassType.value(valueColor?.call(r.$1, r.$2) ?? ink),
+        ),
+      ),
     ],
   );
 
-  Widget _stackedRow((String, String) r) {
-    final Color value = _valueInk(r);
+  Widget _stackedRow((String, String) r, Color ink, Color muted) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         Text(r.$1, style: PassType.value(ink)),
         const SizedBox(height: 3),
         // Muted unless the row carries a status colour.
-        Text(r.$2, style: PassType.label(value == ink ? muted : value)),
+        Text(
+          r.$2,
+          style: PassType.label(valueColor?.call(r.$1, r.$2) ?? muted),
+        ),
       ],
     );
   }

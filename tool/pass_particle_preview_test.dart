@@ -46,7 +46,6 @@ void main() {
                                   height: 630,
                                   child: TrainTicketFace(
                                     ticket: mockTrainPasses.first,
-                                    density: TrainTicketDensity.glance,
                                     clock: () => DateTime(2026, 8, 13, 9),
                                   ),
                                 ),

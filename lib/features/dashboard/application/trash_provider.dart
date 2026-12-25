@@ -92,123 +92,105 @@ class TrashController extends StateNotifier<TrashState> {
     );
   }
 
-  Future<void> moveToTrash(Object item) async {
-    await loaded;
-    if (!mounted) return;
-    if (item is PassportProfile) {
-      final updated = [...state.passports, item];
-      state = state.copyWith(passports: updated);
-      await SecureDocumentStore.writeList(
-        _passportsKey,
-        updated.map((p) => p.toJson()).toList(),
-      );
-    } else if (item is IdDocument) {
-      final updated = [...state.idDocs, item];
-      state = state.copyWith(idDocs: updated);
-      await SecureDocumentStore.writeList(
-        _idsKey,
-        updated.map((d) => d.toJson()).toList(),
-      );
-    } else if (item is PaymentCard) {
-      final List<PaymentCard> updated = <PaymentCard>[...state.cards, item];
-      state = state.copyWith(cards: updated);
-      await SecureDocumentStore.writeList(
-        _cardsKey,
-        updated.map((PaymentCard card) => card.toJson()).toList(),
-      );
+  /// Stores the one list in [trash] that holds [item]'s kind.
+  Future<void> _write(Object item, TrashState trash) async {
+    switch (item) {
+      case PassportProfile():
+        await SecureDocumentStore.writeList(_passportsKey, [
+          for (final PassportProfile p in trash.passports) p.toJson(),
+        ]);
+      case IdDocument():
+        await SecureDocumentStore.writeList(_idsKey, [
+          for (final IdDocument d in trash.idDocs) d.toJson(),
+        ]);
+      case PaymentCard():
+        await SecureDocumentStore.writeList(_cardsKey, [
+          for (final PaymentCard c in trash.cards) c.toJson(),
+        ]);
     }
   }
 
+  Future<void> _add(Object item) {
+    state = switch (item) {
+      PassportProfile() => state.copyWith(
+        passports: [...state.passports, item],
+      ),
+      IdDocument() => state.copyWith(idDocs: [...state.idDocs, item]),
+      PaymentCard() => state.copyWith(cards: [...state.cards, item]),
+      _ => state,
+    };
+    return _write(item, state);
+  }
+
+  Future<void> _remove(Object item) {
+    state = switch (item) {
+      PassportProfile(:final id) => state.copyWith(
+        passports: state.passports.where((p) => p.id != id).toList(),
+      ),
+      IdDocument(:final id) => state.copyWith(
+        idDocs: state.idDocs.where((d) => d.id != id).toList(),
+      ),
+      PaymentCard(:final id) => state.copyWith(
+        cards: state.cards.where((c) => c.id != id).toList(),
+      ),
+      _ => state,
+    };
+    return _write(item, state);
+  }
+
+  Future<void> moveToTrash(Object item) async {
+    await loaded;
+    if (!mounted) return;
+    await _add(item);
+  }
+
+  /// Takes [item] out of the trash, then puts it back at the front of its own
+  /// list and the wallet order.
   Future<void> restoreItem(Object item, WidgetRef ref) async {
     await loaded;
     if (!mounted) return;
-    if (item is PassportProfile) {
-      // 1. Remove from trash
-      final updated = state.passports.where((p) => p.id != item.id).toList();
-      state = state.copyWith(passports: updated);
-      await SecureDocumentStore.writeList(
-        _passportsKey,
-        updated.map((p) => p.toJson()).toList(),
-      );
-      // 2. Add back to active passports
-      ref.read(passportListProvider.notifier).addPassport(item);
-      // 3. Add to order
-      ref.read(walletOrderProvider.notifier).updateOrderOnItemAdded(item.id);
-    } else if (item is IdDocument) {
-      // 1. Remove from trash
-      final updated = state.idDocs.where((d) => d.id != item.id).toList();
-      state = state.copyWith(idDocs: updated);
-      await SecureDocumentStore.writeList(
-        _idsKey,
-        updated.map((d) => d.toJson()).toList(),
-      );
-      // 2. Add back to active IDs
-      ref.read(idListProvider.notifier).addDocument(item);
-      // 3. Add to order
-      ref.read(walletOrderProvider.notifier).updateOrderOnItemAdded(item.id);
-    } else if (item is PaymentCard) {
-      final TrashState previous = state;
-      final List<PaymentCard> updated = state.cards
-          .where((PaymentCard card) => card.id != item.id)
-          .toList();
-      state = state.copyWith(cards: updated);
-      try {
-        await SecureDocumentStore.writeList(
-          _cardsKey,
-          updated.map((PaymentCard card) => card.toJson()).toList(),
-        );
-        await ref.read(cardListProvider.notifier).saveCard(item);
-      } catch (_) {
-        if (mounted) state = previous;
+    final String id;
+    switch (item) {
+      case PassportProfile():
+        await _remove(item);
+        ref.read(passportListProvider.notifier).addPassport(item);
+        id = item.id;
+      case IdDocument():
+        await _remove(item);
+        ref.read(idListProvider.notifier).addDocument(item);
+        id = item.id;
+      case PaymentCard():
+        // Saving a card can be refused, so a failure puts it back in the trash.
+        final TrashState previous = state;
         try {
-          await SecureDocumentStore.writeList(
-            _cardsKey,
-            previous.cards.map((PaymentCard card) => card.toJson()).toList(),
-          );
-        } catch (_) {}
-        rethrow;
-      }
-      ref.read(walletOrderProvider.notifier).updateOrderOnItemAdded(item.id);
+          await _remove(item);
+          await ref.read(cardListProvider.notifier).saveCard(item);
+        } catch (_) {
+          if (mounted) state = previous;
+          try {
+            await _write(item, previous);
+          } catch (_) {}
+          rethrow;
+        }
+        id = item.id;
+      default:
+        return;
     }
+    ref.read(walletOrderProvider.notifier).updateOrderOnItemAdded(id);
   }
 
   Future<void> permanentlyDeleteItem(Object item) async {
     await loaded;
     if (!mounted) return;
-    if (item is PassportProfile) {
-      final updated = state.passports.where((p) => p.id != item.id).toList();
-      state = state.copyWith(passports: updated);
-      await SecureDocumentStore.writeList(
-        _passportsKey,
-        updated.map((p) => p.toJson()).toList(),
-      );
-    } else if (item is IdDocument) {
-      final updated = state.idDocs.where((d) => d.id != item.id).toList();
-      state = state.copyWith(idDocs: updated);
-      await SecureDocumentStore.writeList(
-        _idsKey,
-        updated.map((d) => d.toJson()).toList(),
-      );
-
-      // Clean up encrypted attachment files for permanently deleted ID document
-      try {
+    await _remove(item);
+    // The record is gone, so a failed cleanup must not fail the deletion.
+    try {
+      if (item is IdDocument) {
         await ref.read(attachmentStoreProvider).deleteAllFor(item.id);
-      } catch (_) {
-        // Swallowed so storage cleanup failures do not prevent trash item removal
-      }
-    } else if (item is PaymentCard) {
-      final List<PaymentCard> updated = state.cards
-          .where((PaymentCard card) => card.id != item.id)
-          .toList();
-      state = state.copyWith(cards: updated);
-      await SecureDocumentStore.writeList(
-        _cardsKey,
-        updated.map((PaymentCard card) => card.toJson()).toList(),
-      );
-      try {
+      } else if (item is PaymentCard) {
         await ref.read(cardScanStoreProvider).deleteAllFor(item.id);
-      } catch (_) {}
-    }
+      }
+    } catch (_) {}
   }
 
   /// Deletes every trashed document for good.

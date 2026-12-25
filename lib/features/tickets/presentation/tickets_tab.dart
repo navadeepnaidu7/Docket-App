@@ -1,8 +1,7 @@
-import 'dart:ui' show lerpDouble;
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/dev/dev_flags.dart';
 import '../../../core/dev/dev_flags_provider.dart';
 import '../../../core/haptics/haptic_service.dart';
 import '../../../core/wallet/wallet_layout.dart';
@@ -10,20 +9,20 @@ import '../../../shared/widgets/bounce_tap.dart';
 import '../../../shared/widgets/rolling_card_page.dart';
 import '../../../shared/widgets/stacked_card_deck.dart';
 import '../../dashboard/application/pass_deck_provider.dart';
+import '../../dashboard/presentation/widgets/dot_indicator.dart';
 import '../application/movie_artwork_blend_provider.dart';
 import '../application/pass_ingest_controller.dart';
 import '../application/pass_list_provider.dart';
 import '../domain/pass_catalog.dart';
+import '../domain/pass_status.dart';
 import 'add/add_pass_flow.dart';
 import 'add/pass_ingest_morph_overlay.dart';
 import 'add/pass_ingest_outcome.dart';
 import 'add/pass_ingest_particle_card.dart';
+import 'ghost_card_shimmer.dart';
+import 'pass_card.dart';
 import 'pass_remove_flow.dart';
 import 'pass_sync_banner.dart';
-import 'wallet_bus_card.dart';
-import 'wallet_flight_card.dart';
-import 'wallet_movie_card.dart';
-import 'wallet_ticket_card.dart';
 import '../../../shared/widgets/wallet_empty_state.dart';
 
 class TicketsTab extends ConsumerStatefulWidget {
@@ -52,6 +51,9 @@ class _TicketsTabState extends ConsumerState<TicketsTab> {
   void initState() {
     super.initState();
     _pageCtrl = PageController();
+    // An import may have finished while this tab was unmounted; the listener in
+    // build only hears about the ones that finish from here on.
+    _focusImported(ref.read(passIngestControllerProvider));
   }
 
   @override
@@ -59,6 +61,13 @@ class _TicketsTabState extends ConsumerState<TicketsTab> {
     _pageCtrl.dispose();
     _deckCtrl.dispose();
     super.dispose();
+  }
+
+  void _focusImported(PassIngestUiState state) {
+    if (state is PassIngestSucceeded &&
+        state.item.status == TicketStatus.active) {
+      _focusPass(state.item.id);
+    }
   }
 
   void _focusPass(String id) {
@@ -88,31 +97,25 @@ class _TicketsTabState extends ConsumerState<TicketsTab> {
 
   @override
   Widget build(BuildContext context) {
-    final PassIngestUiState ingestState = ref.watch(
-      passIngestControllerProvider,
-    );
+    // Listened to, never watched: import progress belongs to [_IngestLayer], and
+    // must not rebuild the passes underneath it.
     ref.listen<PassIngestUiState>(passIngestControllerProvider, (
       PassIngestUiState? previous,
       PassIngestUiState next,
     ) {
       if (next is PassIngestRunning) _focusedIngestId = null;
       if (next is PassIngestFailed) HapticService.error();
-      if (next is PassIngestSucceeded &&
-          next.item.status == TicketStatus.active) {
-        _focusPass(next.item.id);
-      }
+      _focusImported(next);
     });
-    if (ingestState is PassIngestSucceeded &&
-        ingestState.item.status == TicketStatus.active) {
-      _focusPass(ingestState.item.id);
-    }
 
     // Archived passes live on their own screen; this tab is active passes only.
     final AsyncValue<List<WalletPassItem>> asyncPasses = ref.watch(
       activePassesProvider,
     );
 
-    final bool showMockBadge = ref.watch(devFlagsProvider).isMockPassesActive;
+    final bool showMockBadge = ref.watch(
+      devFlagsProvider.select((DevFlags flags) => flags.isMockPassesActive),
+    );
     final bool deckMode = ref.watch(passDeckModeProvider);
     final double fabClearance = WalletLayout.fabClearance(context);
     return Column(
@@ -146,6 +149,7 @@ class _TicketsTabState extends ConsumerState<TicketsTab> {
                 data: (List<WalletPassItem> filtered) {
                   if (filtered.isEmpty) {
                     return _EmptyState(
+                      isActive: widget.isActive,
                       onAdd: () => showAddPassFlow(context, ref),
                     );
                   }
@@ -180,8 +184,9 @@ class _TicketsTabState extends ConsumerState<TicketsTab> {
                               28,
                               fabClearance,
                             ),
-                            child: _passCardFor(
-                              item,
+                            child: WalletPassCard(
+                              key: ValueKey<String>(item.id),
+                              item: item,
                               onLongPress: () =>
                                   confirmAndRemovePass(context, ref, item),
                             ),
@@ -200,10 +205,9 @@ class _TicketsTabState extends ConsumerState<TicketsTab> {
                                 final double page = _pageCtrl.hasClients
                                     ? (_pageCtrl.page ?? 0)
                                     : 0;
-                                return _DotIndicator(
+                                return DotIndicator(
                                   count: filtered.length,
                                   page: page,
-                                  axis: Axis.vertical,
                                 );
                               },
                             ),
@@ -213,39 +217,12 @@ class _TicketsTabState extends ConsumerState<TicketsTab> {
                   );
                 },
               ),
-              if (ingestState is PassIngestFailed)
-                Positioned.fill(
-                  child: PassIngestOutcome(
-                    state: ingestState,
-                    onRetry: () =>
-                        ref.read(passIngestControllerProvider.notifier).retry(),
-                    onReplace: () => replacePassInput(context, ref),
-                    onDismiss: () => ref
-                        .read(passIngestControllerProvider.notifier)
-                        .dismiss(),
-                  ),
-                )
-              else if (!ingestState.isIdle &&
-                  !(widget.handleFileMorphExternally &&
-                      passIngestUsesFileMorph(ingestState)))
-                Positioned.fill(
-                  child: passIngestUsesFileMorph(ingestState)
-                      ? PassIngestMorphOverlay(
-                          state: ingestState,
-                          isActive: widget.isActive,
-                          artworkBlend: ref.watch(movieArtworkBlendProvider),
-                          onFinished: () => ref
-                              .read(passIngestControllerProvider.notifier)
-                              .finishSuccess(),
-                        )
-                      : PassIngestParticleCard(
-                          state: ingestState,
-                          isActive: widget.isActive,
-                          onFinished: () => ref
-                              .read(passIngestControllerProvider.notifier)
-                              .finishSuccess(),
-                        ),
+              Positioned.fill(
+                child: _IngestLayer(
+                  isActive: widget.isActive,
+                  handleFileMorphExternally: widget.handleFileMorphExternally,
                 ),
+              ),
             ],
           ),
         ),
@@ -254,37 +231,51 @@ class _TicketsTabState extends ConsumerState<TicketsTab> {
   }
 }
 
-// ── Deck mode ───────────────────────────────────────────────────
+// ── Import progress ─────────────────────────────────────────────
 
-/// The face for one pass. Shared by both carousel modes so a card can never
-/// gain a behaviour in one and not the other.
-Widget _passCardFor(WalletPassItem item, {VoidCallback? onLongPress}) {
-  return switch (item) {
-    TrainPassItem(:final ticket) => WalletTicketCard(
-      key: ValueKey<String>(ticket.id),
-      ticket: ticket,
-      onLongPress: onLongPress,
-    ),
-    MoviePassItem(:final pass) => Consumer(
-      key: ValueKey<String>(pass.id),
-      builder: (context, ref, _) => WalletMovieCard(
-        pass: pass,
-        onLongPress: onLongPress,
-        artworkBlend: ref.watch(movieArtworkBlendProvider),
-      ),
-    ),
-    BusPassItem(:final pass) => WalletBusCard(
-      key: ValueKey<String>(pass.id),
-      pass: pass,
-      onLongPress: onLongPress,
-    ),
-    FlightPassItem(:final pass) => WalletFlightCard(
-      key: ValueKey<String>(pass.id),
-      pass: pass,
-      onLongPress: onLongPress,
-    ),
-  };
+/// The running, failed or finished import over the passes; nothing when idle.
+class _IngestLayer extends ConsumerWidget {
+  const _IngestLayer({
+    required this.isActive,
+    required this.handleFileMorphExternally,
+  });
+
+  final bool isActive;
+  final bool handleFileMorphExternally;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final PassIngestUiState state = ref.watch(passIngestControllerProvider);
+    final PassIngestController controller = ref.read(
+      passIngestControllerProvider.notifier,
+    );
+    if (state is PassIngestFailed) {
+      return PassIngestOutcome(
+        state: state,
+        onRetry: controller.retry,
+        onReplace: () => replacePassInput(context, ref),
+        onDismiss: controller.dismiss,
+      );
+    }
+    if (state.isIdle) return const SizedBox.shrink();
+    if (!passIngestUsesFileMorph(state)) {
+      return PassIngestParticleCard(
+        state: state,
+        isActive: isActive,
+        onFinished: controller.finishSuccess,
+      );
+    }
+    if (handleFileMorphExternally) return const SizedBox.shrink();
+    return PassIngestMorphOverlay(
+      state: state,
+      isActive: isActive,
+      artworkBlend: ref.watch(movieArtworkBlendProvider),
+      onFinished: controller.finishSuccess,
+    );
+  }
 }
+
+// ── Deck mode ───────────────────────────────────────────────────
 
 /// Passes as a horizontal deck of overlapping cards, swiped sideways.
 ///
@@ -314,7 +305,11 @@ class _PassDeckView extends StatelessWidget {
               itemCount: items.length,
               itemBuilder: (BuildContext context, int index) {
                 final WalletPassItem item = items[index];
-                return _passCardFor(item, onLongPress: () => onRemove(item));
+                return WalletPassCard(
+                  key: ValueKey<String>(item.id),
+                  item: item,
+                  onLongPress: () => onRemove(item),
+                );
               },
             ),
           ),
@@ -322,7 +317,7 @@ class _PassDeckView extends StatelessWidget {
         if (items.length > 1)
           AnimatedBuilder(
             animation: controller,
-            builder: (BuildContext context, Widget? _) => _DotIndicator(
+            builder: (BuildContext context, Widget? _) => DotIndicator(
               count: items.length,
               page: controller.position,
               axis: Axis.horizontal,
@@ -336,111 +331,18 @@ class _PassDeckView extends StatelessWidget {
   }
 }
 
-// ── Dot indicator ────────────────────────────────────────────────
-
-/// Dots (or a scroll pill past [_dotThreshold]) laid out along [axis].
-///
-/// The roll carousel runs it vertically down the right edge; the deck runs it
-/// horizontally under the cards.
-///
-/// No implicit animation, for the same reason as [DotIndicator]: [page] is fed
-/// from a live scroll position every frame, so a 200ms implicit tween only
-/// retargets and lags. Size and opacity derive from [page]; the pill moves
-/// under a paint-only [Transform].
-class _DotIndicator extends StatelessWidget {
-  const _DotIndicator({
-    required this.count,
-    required this.page,
-    required this.axis,
-  });
-
-  final int count;
-  final double page;
-  final Axis axis;
-
-  static const int _dotThreshold = 5;
-  static const double _track = 48.0;
-  static const double _thickness = 4.0;
-
-  bool get _isVertical => axis == Axis.vertical;
-
-  @override
-  Widget build(BuildContext context) {
-    final Color ink = Theme.of(context).brightness == Brightness.dark
-        ? Colors.white
-        : const Color(0xFF1C1C1E);
-
-    if (count <= _dotThreshold) {
-      return Flex(
-        direction: axis,
-        mainAxisSize: MainAxisSize.min,
-        children: List<Widget>.generate(count, (int i) {
-          final double distance = (page - i).abs().clamp(0.0, 1.0);
-          final double size = lerpDouble(10, 6, distance)!;
-          final double opacity = lerpDouble(1.0, 0.25, distance)!;
-          return Container(
-            width: size,
-            height: size,
-            margin: _isVertical
-                ? const EdgeInsets.symmetric(vertical: 3)
-                : const EdgeInsets.symmetric(horizontal: 3),
-            decoration: BoxDecoration(
-              color: ink.withValues(alpha: opacity),
-              shape: BoxShape.circle,
-            ),
-          );
-        }),
-      );
-    }
-
-    final double pill = (_track / count).clamp(6.0, _track * 0.5);
-    final double offset =
-        (page / (count - 1)).clamp(0.0, 1.0) * (_track - pill);
-
-    return SizedBox(
-      width: _isVertical ? _thickness : _track,
-      height: _isVertical ? _track : _thickness,
-      child: Stack(
-        children: <Widget>[
-          Positioned.fill(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: ink.withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(_thickness / 2),
-              ),
-            ),
-          ),
-          Positioned(
-            top: 0,
-            left: 0,
-            child: Transform.translate(
-              offset: _isVertical ? Offset(0, offset) : Offset(offset, 0),
-              child: Container(
-                width: _isVertical ? _thickness : pill,
-                height: _isVertical ? pill : _thickness,
-                decoration: BoxDecoration(
-                  color: ink.withValues(alpha: 0.60),
-                  borderRadius: BorderRadius.circular(_thickness / 2),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 // ── Empty / error ─────────────────────────────────────────────────────────────
 
 class _EmptyState extends StatelessWidget {
-  const _EmptyState({required this.onAdd});
+  const _EmptyState({required this.isActive, required this.onAdd});
+  final bool isActive;
   final VoidCallback onAdd;
 
   @override
   Widget build(BuildContext context) {
     return WalletEmptyState(
-      artwork: const EmptyPassesPreview(),
+      // No shimmer behind another tab, whether or not the host mutes it too.
+      artwork: TickerMode(enabled: isActive, child: const EmptyPassesPreview()),
       lead: 'No upcoming passes.',
       prompt: 'Add a train, bus or movie ticket to see it here.',
       actionLabel: 'Add a pass',
@@ -450,296 +352,242 @@ class _EmptyState extends StatelessWidget {
   }
 }
 
-class EmptyPassesPreview extends StatefulWidget {
+class EmptyPassesPreview extends StatelessWidget {
   const EmptyPassesPreview({super.key});
 
+  static final List<GhostCard> _cards = <GhostCard>[
+    // Bus / Transit pass (back left)
+    _card(
+      offset: const Offset(-22, 10),
+      rotation: -0.12,
+      scale: 0.88,
+      color: const Color(0xFF007AFF), // Blue transit
+      shineLead: -30,
+      alpha: 0.45,
+      icon: Icons.arrow_forward_rounded,
+    ),
+    // Movie / Event pass (back right)
+    _card(
+      offset: const Offset(20, 4),
+      rotation: 0.11,
+      scale: 0.94,
+      color: const Color(0xFFE50914), // Crimson movie / event
+      shineLead: 22,
+      alpha: 0.55,
+      icon: Icons.local_activity_rounded,
+    ),
+    // Train / Flight boarding pass (center front)
+    _card(
+      offset: const Offset(0, -4),
+      rotation: -0.015,
+      scale: 1.0,
+      color: const Color(0xFFE05638), // Warm train / rail terracotta
+      shineLead: 0,
+      alpha: 0.72,
+      icon: Icons.flight_takeoff_rounded,
+    ),
+  ];
+
+  static GhostCard _card({
+    required Offset offset,
+    required double rotation,
+    required double scale,
+    required Color color,
+    required double shineLead,
+    required double alpha,
+    required IconData icon,
+  }) => GhostCard(
+    offset: offset,
+    rotation: rotation,
+    scale: scale,
+    shineLead: shineLead,
+    alpha: alpha,
+    borderWidth: _GhostPassFace.border,
+    clipper: const _TicketNotchClipper(notchRadius: 7, notchYFraction: 0.65),
+    face: _GhostPassFace(color: color, alpha: alpha, icon: icon),
+  );
+
   @override
-  State<EmptyPassesPreview> createState() => _EmptyPassesPreviewState();
+  Widget build(BuildContext context) => GhostCardShimmer(
+    size: const Size(220, 168),
+    period: const Duration(milliseconds: 2400),
+    travel: 120,
+    shine: const GhostShine(
+      width: 32,
+      overhang: 20,
+      angle: -0.42,
+      opacity: 0.40,
+    ),
+    cards: _cards,
+  );
 }
 
-class _EmptyPassesPreviewState extends State<EmptyPassesPreview>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _shimmerCtrl;
-
-  @override
-  void initState() {
-    super.initState();
-    _shimmerCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 2400),
-    )..repeat();
-  }
-
-  @override
-  void dispose() {
-    _shimmerCtrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _shimmerCtrl,
-      builder: (context, _) {
-        final double shimmerX = lerpDouble(-120, 120, _shimmerCtrl.value)!;
-        return SizedBox(
-          width: 220,
-          height: 168,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              // Bus / Transit pass (back left)
-              _GhostPassCard(
-                offset: const Offset(-22, 10),
-                rotation: -0.12,
-                scale: 0.88,
-                color: const Color(0xFF007AFF), // Blue transit
-                shimmerX: shimmerX - 30,
-                alpha: 0.45,
-                passType: _GhostPassType.transit,
-              ),
-              // Movie / Event pass (back right)
-              _GhostPassCard(
-                offset: const Offset(20, 4),
-                rotation: 0.11,
-                scale: 0.94,
-                color: const Color(0xFFE50914), // Crimson movie / event
-                shimmerX: shimmerX + 22,
-                alpha: 0.55,
-                passType: _GhostPassType.event,
-              ),
-              // Train / Flight boarding pass (center front)
-              _GhostPassCard(
-                offset: const Offset(0, -4),
-                rotation: -0.015,
-                scale: 1.0,
-                color: const Color(0xFFE05638), // Warm train / rail terracotta
-                shimmerX: shimmerX,
-                alpha: 0.72,
-                passType: _GhostPassType.boarding,
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-}
-
-enum _GhostPassType { transit, event, boarding }
-
-class _GhostPassCard extends StatelessWidget {
-  const _GhostPassCard({
-    required this.offset,
-    required this.rotation,
-    required this.scale,
+class _GhostPassFace extends StatelessWidget {
+  const _GhostPassFace({
     required this.color,
-    required this.shimmerX,
     required this.alpha,
-    required this.passType,
+    required this.icon,
   });
 
-  final Offset offset;
-  final double rotation;
-  final double scale;
   final Color color;
-  final double shimmerX;
   final double alpha;
-  final _GhostPassType passType;
+  final IconData icon;
+
+  static const double border = 1.2;
 
   @override
   Widget build(BuildContext context) {
-    return Transform.translate(
-      offset: offset,
-      child: Transform.rotate(
-        angle: rotation,
-        child: Transform.scale(
-          scale: scale,
-          child: ClipPath(
-            clipper: const _TicketNotchClipper(
-              notchRadius: 7,
-              notchYFraction: 0.65,
-            ),
-            child: Container(
-              width: 146,
-              height: 122,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(20),
-                color: Colors.white.withValues(alpha: 0.54),
-                border: Border.all(
-                  color: Colors.white.withValues(alpha: 0.82),
-                  width: 1.2,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: color.withValues(alpha: 0.16 * alpha),
-                    blurRadius: 26,
-                    offset: const Offset(0, 12),
-                  ),
-                ],
-              ),
-              child: Stack(
-                children: [
-                  // Subtle card gradient background
-                  Positioned.fill(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            color.withValues(alpha: 0.15 * alpha),
-                            Colors.white.withValues(alpha: 0.38),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-
-                  // Header band with badge/icon
-                  Positioned(
-                    left: 14,
-                    top: 14,
-                    right: 14,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Container(
-                          width: 28,
-                          height: 14,
-                          decoration: BoxDecoration(
-                            color: color.withValues(alpha: 0.32 * alpha),
-                            borderRadius: BorderRadius.circular(5),
-                          ),
-                        ),
-                        Container(
-                          width: 38,
-                          height: 8,
-                          decoration: BoxDecoration(
-                            color: color.withValues(alpha: 0.20 * alpha),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  // Route / title ghost bars
-                  Positioned(
-                    left: 14,
-                    top: 36,
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 32,
-                          height: 12,
-                          decoration: BoxDecoration(
-                            color: color.withValues(alpha: 0.28 * alpha),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 5),
-                          child: Icon(
-                            switch (passType) {
-                              _GhostPassType.transit =>
-                                Icons.arrow_forward_rounded,
-                              _GhostPassType.event =>
-                                Icons.local_activity_rounded,
-                              _GhostPassType.boarding =>
-                                Icons.flight_takeoff_rounded,
-                            },
-                            size: 11,
-                            color: color.withValues(alpha: 0.38 * alpha),
-                          ),
-                        ),
-                        Container(
-                          width: 32,
-                          height: 12,
-                          decoration: BoxDecoration(
-                            color: color.withValues(alpha: 0.28 * alpha),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  // Perforated line above the stub
-                  Positioned(
-                    left: 10,
-                    right: 10,
-                    top: 79,
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        final count = (constraints.maxWidth / 6).floor();
-                        return Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: List.generate(
-                            count,
-                            (_) => Container(
-                              width: 3,
-                              height: 1.5,
-                              decoration: BoxDecoration(
-                                color: color.withValues(alpha: 0.22 * alpha),
-                                borderRadius: BorderRadius.circular(1),
-                              ),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-
-                  // Mini barcode lines in the stub
-                  Positioned(
-                    left: 18,
-                    right: 18,
-                    bottom: 12,
-                    height: 18,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (int i = 0; i < 15; i++)
-                          Container(
-                            width: (i % 3 == 0 || i % 5 == 0) ? 2.5 : 1.2,
-                            decoration: BoxDecoration(
-                              color: color.withValues(
-                                alpha: (0.18 + (i % 3) * 0.08) * alpha,
-                              ),
-                              borderRadius: BorderRadius.circular(1),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-
-                  // Shimmer shine highlight
-                  Positioned(
-                    left: shimmerX,
-                    top: -20,
-                    bottom: -20,
-                    child: Transform.rotate(
-                      angle: -0.42,
-                      child: Container(
-                        width: 32,
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [
-                              Colors.white.withValues(alpha: 0),
-                              Colors.white.withValues(alpha: 0.40 * alpha),
-                              Colors.white.withValues(alpha: 0),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+    return Container(
+      width: 146,
+      height: 122,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        color: Colors.white.withValues(alpha: 0.54),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.82),
+          width: border,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: color.withValues(alpha: 0.16 * alpha),
+            blurRadius: 26,
+            offset: const Offset(0, 12),
           ),
+        ],
+      ),
+      // The hard edge meets the outline; an antialiased one leaves a seam.
+      child: ClipRect(
+        clipBehavior: Clip.hardEdge,
+        child: Stack(
+          children: [
+            // Subtle card gradient background
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      color.withValues(alpha: 0.15 * alpha),
+                      Colors.white.withValues(alpha: 0.38),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+
+            // Header band with badge/icon
+            Positioned(
+              left: 14,
+              top: 14,
+              right: 14,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Container(
+                    width: 28,
+                    height: 14,
+                    decoration: BoxDecoration(
+                      color: color.withValues(alpha: 0.32 * alpha),
+                      borderRadius: BorderRadius.circular(5),
+                    ),
+                  ),
+                  Container(
+                    width: 38,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: color.withValues(alpha: 0.20 * alpha),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // Route / title ghost bars
+            Positioned(
+              left: 14,
+              top: 36,
+              child: Row(
+                children: [
+                  Container(
+                    width: 32,
+                    height: 12,
+                    decoration: BoxDecoration(
+                      color: color.withValues(alpha: 0.28 * alpha),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 5),
+                    child: Icon(
+                      icon,
+                      size: 11,
+                      color: color.withValues(alpha: 0.38 * alpha),
+                    ),
+                  ),
+                  Container(
+                    width: 32,
+                    height: 12,
+                    decoration: BoxDecoration(
+                      color: color.withValues(alpha: 0.28 * alpha),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // Perforated line above the stub
+            Positioned(
+              left: 10,
+              right: 10,
+              top: 79,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final count = (constraints.maxWidth / 6).floor();
+                  return Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: List.generate(
+                      count,
+                      (_) => Container(
+                        width: 3,
+                        height: 1.5,
+                        decoration: BoxDecoration(
+                          color: color.withValues(alpha: 0.22 * alpha),
+                          borderRadius: BorderRadius.circular(1),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+
+            // Mini barcode lines in the stub
+            Positioned(
+              left: 18,
+              right: 18,
+              bottom: 12,
+              height: 18,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (int i = 0; i < 15; i++)
+                    Container(
+                      width: (i % 3 == 0 || i % 5 == 0) ? 2.5 : 1.2,
+                      decoration: BoxDecoration(
+                        color: color.withValues(
+                          alpha: (0.18 + (i % 3) * 0.08) * alpha,
+                        ),
+                        borderRadius: BorderRadius.circular(1),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );

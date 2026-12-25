@@ -5,11 +5,11 @@ import 'package:flutter/material.dart';
 import '../../../core/format/date_names.dart';
 import '../domain/pass_activity_date.dart';
 import 'movie/movie_ticket_chrome.dart';
+import 'pass_face_theme.dart';
 
-/// Layout and formatting shared by the train, bus and flight faces.
-///
-/// Each face keeps its own metrics and type ramp; these pieces take them as
-/// arguments.
+/// Layout and formatting shared by the train, bus and flight faces, drawn on
+/// [PassFaceMetrics] in [PassFaceType]. Anything a face sets differently is an
+/// argument.
 
 // ── Formatting ────────────────────────────────────────────────────────────────
 
@@ -43,6 +43,14 @@ String passengerSummary(
   return '$first and $others ${others == 1 ? 'other' : 'others'}';
 }
 
+/// Every seat for a small group; past three, the first and a count — a cut-off
+/// list reads as broken.
+String seatSummary(List<String> seats) {
+  if (seats.isEmpty) return kPassAbsent;
+  if (seats.length <= 3) return seats.join(', ');
+  return '${seats.first} and ${seats.length - 1} more';
+}
+
 // ── Surface ───────────────────────────────────────────────────────────────────
 
 /// The notched one-colour ticket every face draws on: shadow outside, 1 dp
@@ -50,10 +58,6 @@ String passengerSummary(
 class PassFaceSurface extends StatelessWidget {
   const PassFaceSurface({
     super.key,
-    required this.size,
-    required this.cornerR,
-    required this.notchR,
-    required this.notchFromBottom,
     required this.surface,
     required this.edge,
     required this.tear,
@@ -62,10 +66,6 @@ class PassFaceSurface extends StatelessWidget {
     required this.children,
   });
 
-  final Size size;
-  final double cornerR;
-  final double notchR;
-  final double notchFromBottom;
   final Color surface;
   final Color edge;
 
@@ -78,10 +78,10 @@ class PassFaceSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: size.width,
-      height: size.height,
+      width: PassFaceMetrics.width,
+      height: PassFaceMetrics.height,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(cornerR),
+        borderRadius: BorderRadius.circular(PassFaceMetrics.cornerR),
         boxShadow: showShadow
             ? <BoxShadow>[
                 BoxShadow(
@@ -94,10 +94,10 @@ class PassFaceSurface extends StatelessWidget {
             : const <BoxShadow>[],
       ),
       child: ClipPath(
-        clipper: TicketShapeClipper(
-          cornerR: cornerR,
-          notchR: notchR,
-          notchFromBottom: notchFromBottom,
+        clipper: const TicketShapeClipper(
+          cornerR: PassFaceMetrics.cornerR,
+          notchR: PassFaceMetrics.notchR,
+          notchFromBottom: PassFaceMetrics.notchFromBottom,
         ),
         child: Stack(
           clipBehavior: Clip.none,
@@ -111,9 +111,9 @@ class PassFaceSurface extends StatelessWidget {
               child: ColoredBox(color: edge),
             ),
             Positioned(
-              left: notchR + 6,
-              right: notchR + 6,
-              top: size.height - notchFromBottom - 1.5,
+              left: PassFaceMetrics.notchR + 6,
+              right: PassFaceMetrics.notchR + 6,
+              top: PassFaceMetrics.tearY - 1.5,
               height: 3,
               child: CustomPaint(painter: _TearPainter(tear)),
             ),
@@ -169,6 +169,25 @@ class PassBaselined extends StatelessWidget {
     this.width,
   });
 
+  /// [text] in [style], cut with an ellipsis where it outgrows [width].
+  PassBaselined.text(
+    String text, {
+    super.key,
+    required this.baseline,
+    required TextStyle style,
+    this.left,
+    this.right,
+    this.width,
+    int maxLines = 1,
+    TextAlign? align,
+  }) : child = Text(
+         text,
+         maxLines: maxLines,
+         overflow: TextOverflow.ellipsis,
+         textAlign: align,
+         style: style,
+       );
+
   final double baseline;
   final Widget child;
   final double? left;
@@ -205,37 +224,26 @@ class PassBaselined extends StatelessWidget {
 /// Two texts pinned to opposite ends of one baseline-aligned row, each allowed
 /// at most half the width so a long name ellipsizes instead of colliding.
 class PassEnds extends StatelessWidget {
-  const PassEnds({
-    super.key,
-    required this.start,
-    required this.end,
-    required this.gap,
-  });
+  const PassEnds({super.key, required this.start, required this.end});
 
   /// One line of [style] at each end.
-  PassEnds.text(
-    String start,
-    String end, {
-    super.key,
-    required TextStyle style,
-    required this.gap,
-  }) : start = Text(
-         start,
-         maxLines: 1,
-         overflow: TextOverflow.ellipsis,
-         style: style,
-       ),
-       end = Text(
-         end,
-         maxLines: 1,
-         overflow: TextOverflow.ellipsis,
-         textAlign: TextAlign.right,
-         style: style,
-       );
+  PassEnds.text(String start, String end, {super.key, required TextStyle style})
+    : start = Text(
+        start,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: style,
+      ),
+      end = Text(
+        end,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        textAlign: TextAlign.right,
+        style: style,
+      );
 
   final Widget start;
   final Widget end;
-  final double gap;
 
   @override
   Widget build(BuildContext context) {
@@ -246,7 +254,7 @@ class PassEnds extends StatelessWidget {
         // Rows, not Align: an Align would expand to the full height Baseline
         // hands down and centre the text in it, losing the baseline.
         Expanded(child: _side(start, MainAxisAlignment.start)),
-        SizedBox(width: gap),
+        const SizedBox(width: PassFaceMetrics.columnGap),
         Expanded(child: _side(end, MainAxisAlignment.end)),
       ],
     );
@@ -260,43 +268,111 @@ class PassEnds extends StatelessWidget {
   );
 }
 
-/// The status sentence: [lead] muted, then [emphasis] in semibold.
-class PassStatusLine extends StatelessWidget {
-  const PassStatusLine({
+// ── Shared rows ───────────────────────────────────────────────────────────────
+
+/// The top row: [name] at the left, [date] on its baseline at the right.
+class PassHeaderRow extends StatelessWidget {
+  const PassHeaderRow({
     super.key,
-    required this.lead,
-    required this.emphasis,
-    required this.leadStyle,
-    required this.emphasisStyle,
+    required this.name,
+    required this.date,
+    required this.ink,
   });
 
-  final String lead;
-  final String emphasis;
-  final TextStyle leadStyle;
-  final TextStyle emphasisStyle;
+  final Widget name;
+  final String date;
+  final Color ink;
 
   @override
-  Widget build(BuildContext context) => Text.rich(
-    TextSpan(
-      children: <TextSpan>[
-        if (lead.isNotEmpty) TextSpan(text: '$lead ', style: leadStyle),
+  Widget build(BuildContext context) => PassBaselined(
+    baseline: PassFaceMetrics.nameBaseline,
+    left: PassFaceMetrics.inset,
+    width: PassFaceMetrics.contentWidth,
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.baseline,
+      textBaseline: TextBaseline.alphabetic,
+      children: <Widget>[
+        Expanded(child: name),
+        const SizedBox(width: 16),
+        Text(date, maxLines: 1, style: PassFaceType.date(ink)),
+      ],
+    ),
+  );
+}
+
+/// "+1" in the right margin, for an arrival [days] after the departure.
+class PassDayMarker extends StatelessWidget {
+  const PassDayMarker(
+    this.days, {
+    super.key,
+    required this.style,
+    this.baseline = PassFaceMetrics.dayMarkerBaseline,
+    this.gap = 4,
+  });
+
+  final int days;
+  final TextStyle style;
+  final double baseline;
+
+  /// Clear space between the content edge and the marker.
+  final double gap;
+
+  @override
+  Widget build(BuildContext context) => PassBaselined(
+    baseline: baseline,
+    left: PassFaceMetrics.contentRight + gap,
+    child: Text('+$days', maxLines: 1, softWrap: false, style: style),
+  );
+}
+
+/// The status sentence — [lead] in [muted], then [emphasis] in semibold — with
+/// [detail] on a quieter line under it.
+List<Widget> passStatusBlock({
+  required String lead,
+  required String emphasis,
+  required Color muted,
+  required Color emphasisColor,
+  List<TextSpan> detail = const <TextSpan>[],
+  double leadBaseline = PassFaceMetrics.leadBaseline,
+  double detailBaseline = PassFaceMetrics.detailBaseline,
+}) {
+  Widget line(double baseline, List<TextSpan> spans) => PassBaselined(
+    baseline: baseline,
+    left: PassFaceMetrics.inset,
+    width: PassFaceMetrics.contentWidth,
+    child: Text.rich(
+      TextSpan(children: spans),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    ),
+  );
+
+  return <Widget>[
+    line(
+      // A lone lead line drops to the middle of the two-line block, so a card
+      // with nothing more to say keeps even space to the tear.
+      detail.isEmpty ? (leadBaseline + detailBaseline) / 2 : leadBaseline,
+      <TextSpan>[
+        if (lead.isNotEmpty)
+          TextSpan(text: '$lead ', style: PassFaceType.lead(muted)),
         TextSpan(
           text: emphasis,
-          style: emphasisStyle.copyWith(fontWeight: FontWeight.w600),
+          style: PassFaceType.lead(
+            emphasisColor,
+          ).copyWith(fontWeight: FontWeight.w600),
         ),
       ],
     ),
-    maxLines: 1,
-    overflow: TextOverflow.ellipsis,
-  );
+    if (detail.isNotEmpty) line(detailBaseline, detail),
+  ];
 }
 
 // ── Route rule ────────────────────────────────────────────────────────────────
 
 enum _Slot { departure, arrival, rule, duration }
 
-/// The route rule in the gap two big times leave, with the duration centred
-/// above it.
+/// The route rule in the gap the train's and bus's two big times leave, with
+/// the duration centred above it.
 ///
 /// [departure] and [arrival] are laid out invisibly to reserve their widths, so
 /// the rule's ends come from layout rather than from a TextPainter measured in
@@ -311,9 +387,8 @@ class PassRouteRule extends StatelessWidget {
     required this.track,
     required this.fill,
     required this.duration,
-    required this.durationStyle,
+    required this.durationColor,
     required this.ruleGap,
-    required this.durationGap,
     this.durationOverhang = 0,
     this.ruleKey,
   });
@@ -324,13 +399,10 @@ class PassRouteRule extends StatelessWidget {
   final Color track;
   final Color fill;
   final String duration;
-  final TextStyle durationStyle;
+  final Color durationColor;
 
   /// Clear space between a time and the end of the rule.
   final double ruleGap;
-
-  /// Clear space between the duration's line box and the rule.
-  final double durationGap;
 
   /// How much wider than the rule the duration may run.
   final double durationOverhang;
@@ -338,44 +410,49 @@ class PassRouteRule extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return CustomMultiChildLayout(
-      delegate: _BetweenTimesDelegate(
-        ruleGap: ruleGap,
-        durationGap: durationGap,
-        durationOverhang: durationOverhang,
-      ),
-      children: <Widget>[
-        LayoutId(
-          id: _Slot.departure,
-          child: Opacity(opacity: 0, child: departure),
+    return Positioned(
+      left: PassFaceMetrics.inset,
+      right: PassFaceMetrics.inset,
+      top: PassFaceMetrics.ruleY - 0.5 - PassFaceMetrics.ruleLift,
+      height: PassFaceMetrics.ruleLift + 1,
+      child: CustomMultiChildLayout(
+        delegate: _BetweenTimesDelegate(
+          ruleGap: ruleGap,
+          durationOverhang: durationOverhang,
         ),
-        LayoutId(
-          id: _Slot.arrival,
-          child: Opacity(opacity: 0, child: arrival),
-        ),
-        LayoutId(
-          id: _Slot.rule,
-          child: CustomPaint(
-            key: ruleKey,
-            painter: _RoutePainter(
-              progress: progress,
-              track: track,
-              fill: fill,
-            ),
-          ),
-        ),
-        if (duration.isNotEmpty)
+        children: <Widget>[
           LayoutId(
-            id: _Slot.duration,
-            child: Text(
-              duration,
-              maxLines: 1,
-              overflow: TextOverflow.clip,
-              softWrap: false,
-              style: durationStyle,
+            id: _Slot.departure,
+            child: Opacity(opacity: 0, child: departure),
+          ),
+          LayoutId(
+            id: _Slot.arrival,
+            child: Opacity(opacity: 0, child: arrival),
+          ),
+          LayoutId(
+            id: _Slot.rule,
+            child: CustomPaint(
+              key: ruleKey,
+              painter: _RoutePainter(
+                progress: progress,
+                track: track,
+                fill: fill,
+              ),
             ),
           ),
-      ],
+          if (duration.isNotEmpty)
+            LayoutId(
+              id: _Slot.duration,
+              child: Text(
+                duration,
+                maxLines: 1,
+                overflow: TextOverflow.clip,
+                softWrap: false,
+                style: PassFaceType.duration(durationColor),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -386,12 +463,10 @@ class PassRouteRule extends StatelessWidget {
 class _BetweenTimesDelegate extends MultiChildLayoutDelegate {
   _BetweenTimesDelegate({
     required this.ruleGap,
-    required this.durationGap,
     required this.durationOverhang,
   });
 
   final double ruleGap;
-  final double durationGap;
   final double durationOverhang;
 
   @override
@@ -419,7 +494,7 @@ class _BetweenTimesDelegate extends MultiChildLayoutDelegate {
         _Slot.duration,
         Offset(
           start + (ruleWidth - d.width) / 2,
-          size.height - 1 - durationGap - d.height,
+          size.height - 1 - PassFaceMetrics.durationGap - d.height,
         ),
       );
     }
@@ -427,9 +502,7 @@ class _BetweenTimesDelegate extends MultiChildLayoutDelegate {
 
   @override
   bool shouldRelayout(covariant _BetweenTimesDelegate old) =>
-      old.ruleGap != ruleGap ||
-      old.durationGap != durationGap ||
-      old.durationOverhang != durationOverhang;
+      old.ruleGap != ruleGap || old.durationOverhang != durationOverhang;
 }
 
 /// The route line: a faint track with the travelled share drawn in ink.

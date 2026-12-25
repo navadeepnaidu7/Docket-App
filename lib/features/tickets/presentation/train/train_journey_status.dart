@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../../domain/pass_activity_date.dart';
 import '../../domain/ticket_models.dart';
 import '../../domain/train_booking_state.dart';
+import '../journey_clock.dart';
 
 /// How loud one piece of the status sentence is.
 enum TrainStatusTone { neutral, warning, critical }
@@ -110,7 +111,7 @@ TrainJourneyStatus resolveTrainJourneyStatus(TrainPass pass, DateTime now) {
           (expectedDeparture == null ||
               !now.isBefore(expectedDeparture.subtract(_haltSlack)))) ||
       (expectedDeparture != null &&
-          !now.isBefore(expectedDeparture.add(_boardingGrace)));
+          !now.isBefore(expectedDeparture.add(kBoardingGrace)));
 
   if (underway) {
     final DateTime? expectedArrival = arrival?.add(Duration(minutes: delay));
@@ -123,7 +124,7 @@ TrainJourneyStatus resolveTrainJourneyStatus(TrainPass pass, DateTime now) {
     final List<TrainStatusPart> details = <TrainStatusPart>[
       if (delay > 0)
         TrainStatusPart(
-          'running ${formatTrainMinutes(delay)} late',
+          'running ${formatJourneyMinutes(delay)} late',
           TrainStatusTone.warning,
         ),
       if (next != null && next.station.trim().isNotEmpty)
@@ -134,21 +135,17 @@ TrainJourneyStatus resolveTrainJourneyStatus(TrainPass pass, DateTime now) {
         ),
     ];
 
-    final ({String lead, String emphasis}) line;
-    if (expectedArrival == null) {
-      line = (lead: '', emphasis: 'On the way');
-    } else {
-      final Duration left = expectedArrival.difference(now);
-      line = left.inMinutes < 1
-          ? (lead: 'Arriving', emphasis: 'now')
-          : (lead: 'Arrives in', emphasis: formatTrainMinutes(left.inMinutes));
-    }
+    final StatusLine line = expectedArrival == null
+        ? (lead: '', emphasis: 'On the way')
+        : arrivalCountdown(expectedArrival.difference(now));
 
     return TrainJourneyStatus(
       lead: line.lead,
       emphasis: line.emphasis,
       details: details,
-      progress: _progress(pass, expectedDeparture, expectedArrival, now),
+      progress: pass.progressFraction > 0
+          ? pass.progressFraction.clamp(0.0, 1.0).toDouble()
+          : journeyProgress(expectedDeparture, expectedArrival, now),
       arrivalShiftMinutes: delay > 0 ? delay : null,
     );
   }
@@ -156,7 +153,7 @@ TrainJourneyStatus resolveTrainJourneyStatus(TrainPass pass, DateTime now) {
   final List<TrainStatusPart> details = <TrainStatusPart>[
     if (delay > 0)
       TrainStatusPart(
-        'running ${formatTrainMinutes(delay)} late',
+        'running ${formatJourneyMinutes(delay)} late',
         TrainStatusTone.warning,
       )
     // Only claim "on time" when the backend actually said so. Inferring it
@@ -173,9 +170,9 @@ TrainJourneyStatus resolveTrainJourneyStatus(TrainPass pass, DateTime now) {
       const TrainStatusPart('chart prepared'),
   ];
 
-  final ({String lead, String emphasis}) line = expectedDeparture == null
+  final StatusLine line = expectedDeparture == null
       ? (lead: 'Departs at', emphasis: _orDash(trainClock24(pass.departTime)))
-      : _countdown(expectedDeparture, now);
+      : groundCountdown(expectedDeparture, now);
 
   return TrainJourneyStatus(
     lead: line.lead,
@@ -187,142 +184,41 @@ TrainJourneyStatus resolveTrainJourneyStatus(TrainPass pass, DateTime now) {
 
 /// Best-effort departure instant: the ISO field when present, otherwise the
 /// display date with the display time folded in.
-///
-/// [PassActivityDate.parse] on `date` alone lands on midnight, which would make
-/// every same-day countdown read hours early.
 DateTime? trainDepartureAt(TrainPass pass) =>
-    _instant(pass.departAt, pass.date, pass.departTime);
+    journeyInstant(pass.departAt, pass.date, pass.departTime);
 
 /// Best-effort arrival instant, built the same way as [trainDepartureAt].
-DateTime? trainArrivalAt(TrainPass pass) => _instant(
+DateTime? trainArrivalAt(TrainPass pass) => journeyInstant(
   pass.arriveAt,
   pass.arrivalDate.trim().isEmpty ? pass.date : pass.arrivalDate,
   pass.arriveTime,
 );
 
-DateTime? _instant(String? iso, String date, String time) {
-  final DateTime? exact = PassActivityDate.parse(iso);
-  if (exact != null) return exact;
-
-  final DateTime? day = PassActivityDate.parse(date);
-  if (day == null) return null;
-
-  final ({int hour, int minute})? clock = parseTrainClock(time);
-  if (clock == null) return null;
-  return DateTime(day.year, day.month, day.day, clock.hour, clock.minute);
-}
-
 /// Calendar days between departure and arrival, or 0 when unknown.
-int trainArrivalDayOffset(TrainPass pass) {
-  final DateTime? from = PassActivityDate.parse(pass.date);
-  final DateTime? to = PassActivityDate.parse(pass.arrivalDate);
-  if (from == null || to == null) return 0;
-  final int days = DateTime(
-    to.year,
-    to.month,
-    to.day,
-  ).difference(DateTime(from.year, from.month, from.day)).inDays;
-  return days > 0 ? days : 0;
-}
+int trainArrivalDayOffset(TrainPass pass) => arrivalDayOffset(
+  PassActivityDate.parse(pass.date),
+  PassActivityDate.parse(pass.arrivalDate),
+);
 
 /// "07:10 AM" -> "07:10", "02:40 PM" -> "14:40", shifted by [shiftMinutes].
 ///
 /// Railway timetables in India are 24-hour; a meridiem suffix on a 50 dp time
 /// would also crowd the route line out. Unparseable input is returned trimmed.
 String trainClock24(String raw, {int shiftMinutes = 0}) {
-  final ({int hour, int minute})? clock = parseTrainClock(raw);
+  final ({int hour, int minute})? clock = parseDisplayClock(raw);
   if (clock == null) return raw.trim();
   final int total =
-      ((clock.hour * 60 + clock.minute + shiftMinutes) % _minutesPerDay +
-          _minutesPerDay) %
-      _minutesPerDay;
+      ((clock.hour * 60 + clock.minute + shiftMinutes) % minutesPerDay +
+          minutesPerDay) %
+      minutesPerDay;
   final String h = (total ~/ 60).toString().padLeft(2, '0');
   final String m = (total % 60).toString().padLeft(2, '0');
   return '$h:$m';
 }
 
-/// "25 min", "2h 10m", "3h", "1d 15h".
-String formatTrainMinutes(int minutes) {
-  if (minutes < 60) return '$minutes min';
-  if (minutes >= _minutesPerDay) {
-    final int days = minutes ~/ _minutesPerDay;
-    final int hours = (minutes % _minutesPerDay) ~/ 60;
-    return hours == 0 ? '${days}d' : '${days}d ${hours}h';
-  }
-  final int hours = minutes ~/ 60;
-  final int rest = minutes % 60;
-  return rest == 0 ? '${hours}h' : '${hours}h ${rest}m';
-}
-
-/// Minimal 12/24-hour parser for display times.
-({int hour, int minute})? parseTrainClock(String raw) {
-  final Match? m = _clockPattern.firstMatch(raw.trim());
-  if (m == null) return null;
-
-  int hour = int.parse(m.group(1)!);
-  final int minute = int.parse(m.group(2)!);
-  if (minute > 59) return null;
-
-  final String? meridiem = m.group(3)?.toLowerCase();
-  if (meridiem != null) {
-    if (hour < 1 || hour > 12) return null;
-    if (meridiem == 'am') {
-      if (hour == 12) hour = 0;
-    } else if (hour != 12) {
-      hour += 12;
-    }
-  } else if (hour > 23) {
-    return null;
-  }
-  return (hour: hour, minute: minute);
-}
-
-final RegExp _clockPattern = RegExp(r'^(\d{1,2})[:.](\d{2})\s*([AaPp][Mm])?');
-
-const int _minutesPerDay = 24 * 60;
-
-/// How long after the scheduled time the face still says "Boarding now"
-/// before treating the train as underway.
-const Duration _boardingGrace = Duration(minutes: 10);
-
 /// How early a "departed" origin halt is trusted, for trains leaving ahead of
 /// the timetable.
 const Duration _haltSlack = Duration(hours: 1);
-
-({String lead, String emphasis}) _countdown(DateTime departure, DateTime now) {
-  final Duration left = departure.difference(now);
-  if (left.inSeconds <= 0) return (lead: '', emphasis: 'Boarding now');
-  if (left.inMinutes < 1) return (lead: 'Departs', emphasis: 'now');
-
-  final DateTime today = DateTime(now.year, now.month, now.day);
-  final DateTime day = DateTime(departure.year, departure.month, departure.day);
-  final int days = day.difference(today).inDays;
-
-  // Hours read better than "tomorrow" for an overnight wait that is still
-  // short — a 06:00 train seen at 22:00 is "8h" away, not a day.
-  if (days == 0 || left.inHours < 12) {
-    return (lead: 'Departs in', emphasis: formatTrainMinutes(left.inMinutes));
-  }
-  if (days == 1) return (lead: 'Departs', emphasis: 'tomorrow');
-  return (lead: 'Departs in', emphasis: '$days days');
-}
-
-double _progress(
-  TrainPass pass,
-  DateTime? departure,
-  DateTime? arrival,
-  DateTime now,
-) {
-  if (pass.progressFraction > 0) {
-    return pass.progressFraction.clamp(0.0, 1.0).toDouble();
-  }
-  if (departure == null || arrival == null || !arrival.isAfter(departure)) {
-    return 0;
-  }
-  final double total = arrival.difference(departure).inSeconds.toDouble();
-  final double done = now.difference(departure).inSeconds.toDouble();
-  return (done / total).clamp(0.0, 1.0).toDouble();
-}
 
 bool _unconfirmed(String raw) {
   final String s = raw.trim().toUpperCase();

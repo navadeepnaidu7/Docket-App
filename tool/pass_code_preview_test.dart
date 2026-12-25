@@ -5,14 +5,11 @@ import 'dart:io';
 import 'package:docket/core/theme/app_theme.dart';
 import 'package:docket/features/tickets/data/mock_flight_fixtures.dart';
 import 'package:docket/features/tickets/data/mock_pass_fixtures.dart';
+import 'package:docket/features/tickets/domain/pass_catalog.dart';
 import 'package:docket/features/tickets/domain/pass_code.dart';
-import 'package:docket/features/tickets/presentation/bus/bus_ticket_code_screen.dart';
-import 'package:docket/features/tickets/presentation/flight/flight_ticket_code_screen.dart';
-import 'package:docket/features/tickets/presentation/movie/movie_ticket_code_screen.dart';
 import 'package:docket/features/tickets/presentation/pass_code_row.dart';
 import 'package:docket/features/tickets/presentation/pass_code_screen.dart';
 import 'package:docket/features/tickets/presentation/pass_typography.dart';
-import 'package:docket/features/tickets/presentation/train/train_ticket_code_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -43,10 +40,10 @@ void main() {
     addTearDown(tester.view.reset);
 
     final screens = <String, Widget>{
-      'train': TrainTicketCodeScreen(ticket: mockTrainPasses.first),
-      'movie': MovieTicketCodeScreen(pass: mockMoviePasses.first),
-      'bus': BusTicketCodeScreen(pass: mockBusPasses.first),
-      'flight': FlightTicketCodeScreen(pass: mockFlightPasses.first),
+      'train': PassCodeScreen.forPass(TrainPassItem(mockTrainPasses.first)),
+      'movie': PassCodeScreen.forPass(MoviePassItem(mockMoviePasses.first)),
+      'bus': PassCodeScreen.forPass(BusPassItem(mockBusPasses.first)),
+      'flight': PassCodeScreen.forPass(FlightPassItem(mockFlightPasses.first)),
       'missing': const PassCodeScreen(
         code: null,
         title: 'Bengaluru → Chennai',

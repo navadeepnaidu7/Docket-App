@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../../core/assets/app_assets.dart';
 import '../../../../core/storage/image_payload.dart';
@@ -106,11 +107,235 @@ class IdCardEmblemPng extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ColorFiltered(
-      colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
-      child: Image.asset(_asset, height: _height, fit: BoxFit.contain),
+    return RepaintBoundary(
+      child: ColorFiltered(
+        colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
+        child: Image.asset(_asset, height: _height, fit: BoxFit.contain),
+      ),
     );
   }
+}
+
+// ── Shared card parts ─────────────────────────────────────────────────────────
+
+/// The rounded card every ID face is laid out on. [surface] carries the paper,
+/// border and shadow; [children] stack inside the clipped corners.
+class IdCardShell extends StatelessWidget {
+  const IdCardShell({super.key, required this.surface, required this.children});
+
+  static const BorderRadius radius = BorderRadius.all(Radius.circular(24));
+
+  final BoxDecoration surface;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    decoration: surface.copyWith(borderRadius: radius),
+    child: ClipRRect(
+      borderRadius: radius,
+      child: Stack(children: children),
+    ),
+  );
+}
+
+/// A bilingual caption over its value.
+class IdCardField extends StatelessWidget {
+  const IdCardField(
+    this.label,
+    this.value, {
+    super.key,
+    required this.labelStyle,
+    required this.valueStyle,
+    this.gap = 1,
+    this.maxLines,
+  });
+
+  final String label;
+  final String value;
+  final TextStyle labelStyle;
+  final TextStyle valueStyle;
+  final double gap;
+
+  /// Ellipsises the value past this many lines; null lets it wrap.
+  final int? maxLines;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Text(label, style: labelStyle),
+      SizedBox(height: gap),
+      Text(
+        value,
+        maxLines: maxLines,
+        overflow: maxLines == null ? null : TextOverflow.ellipsis,
+        style: valueStyle,
+      ),
+    ],
+  );
+}
+
+/// The faint emblem behind a face.
+class IdCardWatermark extends StatelessWidget {
+  const IdCardWatermark({
+    super.key,
+    required this.opacity,
+    required this.color,
+  });
+
+  final double opacity;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Positioned.fill(
+    child: Center(
+      child: Opacity(
+        opacity: opacity,
+        child: IdCardEmblemPng(size: IdCardEmblemSize.watermark, color: color),
+      ),
+    ),
+  );
+}
+
+/// The iridescent security disc with the emblem at its centre.
+class IdCardHologram extends StatelessWidget {
+  const IdCardHologram({super.key});
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 44,
+    height: 44,
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      gradient: const SweepGradient(
+        colors: [
+          Color(0xFFE2F0D9),
+          Color(0xFFBDD7EE),
+          Color(0xFFF8CBAD),
+          Color(0xFFC5E0B4),
+          Color(0xFFD6D6D6),
+          Color(0xFFF2C2C2),
+          Color(0xFFBDD7EE),
+          Color(0xFFE2F0D9),
+        ],
+        stops: [0.0, 0.15, 0.3, 0.45, 0.6, 0.75, 0.9, 1.0],
+      ),
+      border: Border.all(color: Colors.white, width: 1.5),
+      boxShadow: [
+        BoxShadow(
+          color: const Color(0xFFBDD7EE).withValues(alpha: 0.6),
+          blurRadius: 8,
+          spreadRadius: 1,
+        ),
+      ],
+    ),
+    child: const Center(
+      child: IdCardEmblemPng(
+        size: IdCardEmblemSize.hologram,
+        color: Color(0xCC0F2C59),
+      ),
+    ),
+  );
+}
+
+/// The holder's photo in a hairline frame.
+class IdCardPhoto extends StatelessWidget {
+  const IdCardPhoto({
+    super.key,
+    required this.base64,
+    required this.width,
+    required this.height,
+    required this.borderColor,
+    this.color,
+    this.radius = 4,
+    this.placeholder,
+  });
+
+  final String base64;
+  final double width;
+  final double height;
+  final Color borderColor;
+  final Color? color;
+  final double radius;
+  final Widget? placeholder;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: width,
+    height: height,
+    decoration: BoxDecoration(
+      color: color,
+      borderRadius: BorderRadius.circular(radius),
+      border: Border.all(color: borderColor, width: 0.5),
+    ),
+    child: ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: SafeBase64Image(
+        base64: base64,
+        width: width,
+        height: height,
+        placeholder: placeholder,
+      ),
+    ),
+  );
+}
+
+/// The document's own QR payload on a white plate.
+class IdCardQrPlate extends StatelessWidget {
+  const IdCardQrPlate({
+    super.key,
+    required this.data,
+    required this.size,
+    required this.eyeColor,
+    required this.borderColor,
+  });
+
+  final String data;
+  final double size;
+  final Color eyeColor;
+  final Color borderColor;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(4),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(6),
+      border: Border.all(color: borderColor, width: 0.5),
+    ),
+    child: QrImageView(
+      data: data,
+      size: size,
+      padding: EdgeInsets.zero,
+      eyeStyle: QrEyeStyle(eyeShape: QrEyeShape.square, color: eyeColor),
+    ),
+  );
+}
+
+/// The saffron, white and green rule under a number. Each band is [band] big.
+class IdCardTricolourRule extends StatelessWidget {
+  const IdCardTricolourRule({super.key, required this.band});
+
+  final Size band;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    decoration: BoxDecoration(
+      border: Border.all(color: const Color(0xFFDCD6CD), width: 0.5),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final color in const [
+          Color(0xFFFF9933),
+          Color(0xFFFFFFFF),
+          Color(0xFF138808),
+        ])
+          Container(width: band.width, height: band.height, color: color),
+      ],
+    ),
+  );
 }
 
 // ── Aadhaar-specific painters ─────────────────────────────────────────────────

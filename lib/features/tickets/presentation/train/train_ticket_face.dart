@@ -1,21 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../../domain/ticket_models.dart';
+import '../journey_clock.dart';
 import '../pass_face_layout.dart';
+import '../pass_face_theme.dart';
 import 'train_journey_status.dart';
 import 'train_pass_theme.dart';
-
-/// How dense the shared train face should render.
-///
-/// Both densities draw the *same* face on the same [TrainPassMetrics.canvas];
-/// the enum survives so call sites keep saying which context they are in.
-enum TrainTicketDensity {
-  /// Passes stack — the card in the wallet carousel.
-  glance,
-
-  /// Fullscreen detail — identical layout, scaled up.
-  detail,
-}
 
 /// Train pass face — one graphite surface, type and spacing only.
 ///
@@ -25,21 +15,15 @@ class TrainTicketFace extends StatelessWidget {
   const TrainTicketFace({
     super.key,
     required this.ticket,
-    required this.density,
     this.useBrandColors = false,
-    this.widthFactor,
     this.showShadow = true,
     this.clock = DateTime.now,
   });
 
   final MockTicket ticket;
-  final TrainTicketDensity density;
 
   /// Force the live palette on a pass the wallet considers expired.
   final bool useBrandColors;
-
-  /// Retained for callers that inset the face inside its box.
-  final double? widthFactor;
 
   final bool showShadow;
 
@@ -66,14 +50,9 @@ class TrainTicketFace extends StatelessWidget {
     final String arr = _faceTime(t.arriveTime, arrShift);
     final int dayOffset = trainArrivalDayOffset(t);
 
-    const double inset = TrainPassMetrics.inset;
-    const double width = TrainPassMetrics.contentWidth;
+    const double inset = PassFaceMetrics.inset;
 
-    final Widget card = PassFaceSurface(
-      size: TrainPassMetrics.canvas,
-      cornerR: TrainPassMetrics.cornerR,
-      notchR: TrainPassMetrics.notchR,
-      notchFromBottom: TrainPassMetrics.notchFromBottom,
+    return PassFaceSurface(
       surface: c.surface,
       edge: c.edge,
       tear: c.faint,
@@ -81,79 +60,49 @@ class TrainTicketFace extends StatelessWidget {
       showShadow: showShadow,
       children: <Widget>[
         // ── Header ──
-        PassBaselined(
-          baseline: TrainPassMetrics.nameBaseline,
-          left: inset,
-          width: width,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: <Widget>[
-              Expanded(
-                child: Text(
-                  t.trainName.trim().isEmpty
-                      ? 'Train ticket'
-                      : t.trainName.trim(),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TrainPassType.name(c.ink),
-                ),
-              ),
-              const SizedBox(width: 16),
-              Text(
-                passHeaderDate(t.date),
-                maxLines: 1,
-                style: TrainPassType.date(c.ink),
-              ),
-            ],
-          ),
-        ),
-        PassBaselined(
-          baseline: TrainPassMetrics.numberBaseline,
-          left: inset,
-          width: width,
-          child: Text(
-            orDash(t.trainNumber),
+        PassHeaderRow(
+          name: Text(
+            t.trainName.trim().isEmpty ? 'Train ticket' : t.trainName.trim(),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TrainPassType.small(c.muted),
+            style: PassFaceType.name(c.ink),
           ),
+          date: passHeaderDate(t.date),
+          ink: c.ink,
+        ),
+        PassBaselined.text(
+          orDash(t.trainNumber),
+          baseline: PassFaceMetrics.referenceBaseline,
+          left: inset,
+          width: PassFaceMetrics.contentWidth,
+          style: TrainPassType.small(c.muted),
         ),
 
         // ── Journey ──
         PassBaselined(
-          baseline: TrainPassMetrics.cityBaseline,
+          baseline: PassFaceMetrics.cityBaseline,
           left: inset,
-          width: width,
+          width: PassFaceMetrics.contentWidth,
           child: PassEnds.text(
             orDash(t.fromName),
             orDash(t.toName),
             style: TrainPassType.small(c.muted),
-            gap: _endsGap,
           ),
         ),
-
-        Positioned(
-          left: inset,
-          right: inset,
-          top: TrainPassMetrics.ruleY - 0.5 - TrainPassMetrics.ruleLift,
-          height: TrainPassMetrics.ruleLift + 1,
-          child: PassRouteRule(
-            departure: _bigTime(dep, c.ink),
-            arrival: _bigTime(arr, c.ink),
-            progress: status.progress,
-            track: c.faint,
-            fill: c.ink,
-            duration: t.duration.trim(),
-            durationStyle: TrainPassType.duration(c.muted),
-            ruleGap: TrainPassMetrics.ruleGap,
-            durationGap: TrainPassMetrics.durationGap,
-            ruleKey: TrainTicketFace.routeKey,
-          ),
+        PassRouteRule(
+          departure: _bigTime(dep, c.ink),
+          arrival: _bigTime(arr, c.ink),
+          progress: status.progress,
+          track: c.faint,
+          fill: c.ink,
+          duration: t.duration.trim(),
+          durationColor: c.muted,
+          ruleGap: TrainPassMetrics.ruleGap,
+          ruleKey: TrainTicketFace.routeKey,
         ),
         PassBaselined(
-          baseline: TrainPassMetrics.timeBaseline,
-          left: inset - TrainTimeOptics.leftPull(dep),
+          baseline: PassFaceMetrics.timeBaseline,
+          left: inset - PassTimeOptics.leftPull(dep),
           child: _bigTime(
             dep,
             depShift != null ? c.warning : c.ink,
@@ -161,8 +110,8 @@ class TrainTicketFace extends StatelessWidget {
           ),
         ),
         PassBaselined(
-          baseline: TrainPassMetrics.timeBaseline,
-          right: inset - TrainTimeOptics.rightPush(arr),
+          baseline: PassFaceMetrics.timeBaseline,
+          right: inset - PassTimeOptics.rightPush(arr),
           child: _bigTime(
             arr,
             arrShift != null ? c.warning : c.ink,
@@ -170,22 +119,16 @@ class TrainTicketFace extends StatelessWidget {
           ),
         ),
         if (dayOffset > 0)
-          PassBaselined(
-            baseline: TrainPassMetrics.dayMarkerBaseline,
-            left: TrainPassMetrics.contentRight + TrainPassMetrics.dayMarkerGap,
-            child: Text(
-              '+$dayOffset',
-              maxLines: 1,
-              softWrap: false,
-              style: TrainPassType.dayMarker(c.muted),
-            ),
+          PassDayMarker(
+            dayOffset,
+            gap: TrainPassMetrics.dayMarkerGap,
+            style: TrainPassType.dayMarker(c.muted),
           ),
         PassBaselined(
-          baseline: TrainPassMetrics.codeBaseline,
+          baseline: PassFaceMetrics.stopBaseline,
           left: inset,
-          width: width,
+          width: PassFaceMetrics.contentWidth,
           child: PassEnds(
-            gap: _endsGap,
             start: _CodeWithWas(
               code: _code(t.fromCode),
               was: depShift == null ? null : trainClock24(t.departTime),
@@ -201,36 +144,13 @@ class TrainTicketFace extends StatelessWidget {
         ),
 
         // ── Status ──
-        PassBaselined(
-          // A lone lead line drops to the middle of the two-line block, so
-          // a card with nothing more to say keeps even space to the tear.
-          baseline: status.details.isEmpty
-              ? (TrainPassMetrics.leadBaseline +
-                        TrainPassMetrics.detailBaseline) /
-                    2
-              : TrainPassMetrics.leadBaseline,
-          left: inset,
-          width: width,
-          child: PassStatusLine(
-            lead: status.lead,
-            emphasis: status.emphasis,
-            leadStyle: TrainPassType.lead(c.muted),
-            emphasisStyle: TrainPassType.lead(
-              _tone(status.emphasisTone, c, c.ink),
-            ),
-          ),
+        ...passStatusBlock(
+          lead: status.lead,
+          emphasis: status.emphasis,
+          muted: c.muted,
+          emphasisColor: _tone(status.emphasisTone, c, c.ink),
+          detail: _detailSpans(status, c),
         ),
-        if (status.details.isNotEmpty)
-          PassBaselined(
-            baseline: TrainPassMetrics.detailBaseline,
-            left: inset,
-            width: width,
-            child: Text.rich(
-              TextSpan(children: _detailSpans(status, c)),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
 
         // ── Stub ──
         ..._field('Coach', _coaches(t), 0, c, left: inset),
@@ -258,23 +178,14 @@ class TrainTicketFace extends StatelessWidget {
         ..._field('Platform', _platform(t.platformLabel), 1, c, end: true),
       ],
     );
-
-    final double factor = widthFactor ?? 1.0;
-    if (factor >= 0.999) return card;
-    return Align(
-      child: FractionallySizedBox(widthFactor: factor, child: card),
-    );
   }
-
-  /// Clear space between the two halves of a split row.
-  static const double _endsGap = 16;
 
   static Widget _bigTime(String time, Color color, {Key? key}) => Text(
     time,
     key: key,
     maxLines: 1,
     softWrap: false,
-    style: TrainPassType.time(color),
+    style: PassFaceType.time(color),
   );
 
   List<Widget> _field(
@@ -287,32 +198,25 @@ class TrainTicketFace extends StatelessWidget {
     bool end = false,
   }) {
     final TextAlign align = end ? TextAlign.right : TextAlign.left;
-    final double? right = end ? TrainPassMetrics.inset : null;
+    final double? right = end ? PassFaceMetrics.inset : null;
     return <Widget>[
-      PassBaselined(
+      PassBaselined.text(
+        label,
         baseline: TrainPassMetrics.labelBaseline(row),
         left: left,
         right: right,
         width: width,
-        child: Text(
-          label,
-          maxLines: 1,
-          textAlign: align,
-          style: TrainPassType.label(c.muted),
-        ),
+        align: align,
+        style: PassFaceType.label(c.muted),
       ),
-      PassBaselined(
+      PassBaselined.text(
+        value,
         baseline: TrainPassMetrics.valueBaseline(row),
         left: left,
         right: right,
         width: width,
-        child: Text(
-          value,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          textAlign: align,
-          style: TrainPassType.value(c.ink),
-        ),
+        align: align,
+        style: PassFaceType.value(c.ink),
       ),
     ];
   }
@@ -328,12 +232,12 @@ class TrainTicketFace extends StatelessWidget {
           ? part.text[0].toUpperCase() + part.text.substring(1)
           : part.text;
       if (i > 0) {
-        out.add(TextSpan(text: ', ', style: TrainPassType.detail(c.muted)));
+        out.add(TextSpan(text: ', ', style: PassFaceType.detail(c.muted)));
       }
       out.add(
         TextSpan(
           text: text,
-          style: TrainPassType.detail(_tone(part.tone, c, c.muted)),
+          style: PassFaceType.detail(_tone(part.tone, c, c.muted)),
         ),
       );
     }
@@ -354,7 +258,8 @@ String _code(String raw) => orDash(raw.trim().toUpperCase());
 
 /// A parseable time in 24-hour form, else a dash. Free text ("To be
 /// announced") set at 50 dp would run straight off the card.
-String _faceTime(String raw, int? shiftMinutes) => parseTrainClock(raw) == null
+String _faceTime(String raw, int? shiftMinutes) =>
+    parseDisplayClock(raw) == null
     ? kPassAbsent
     : trainClock24(raw, shiftMinutes: shiftMinutes ?? 0);
 
@@ -367,8 +272,7 @@ String _coaches(MockTicket t) {
   return coaches.isEmpty ? kPassAbsent : coaches.join(', ');
 }
 
-/// "32 Lower" for one traveller; seat numbers alone for a small group, and the
-/// first seat plus a count past three — a cut-off list reads as broken.
+/// "32 Lower" for one traveller; seat numbers alone for a group.
 String _berths(MockTicket t) {
   if (t.passengers.isEmpty) return kPassAbsent;
   if (t.passengers.length == 1) {
@@ -380,13 +284,10 @@ String _berths(MockTicket t) {
       ].where((String s) => s.isNotEmpty && s != kPassAbsent).join(' '),
     );
   }
-  final List<String> seats = <String>[
+  return seatSummary(<String>[
     for (final TicketPassenger p in t.passengers)
       if (p.seat.trim().isNotEmpty) p.seat.trim(),
-  ];
-  if (seats.isEmpty) return kPassAbsent;
-  if (seats.length <= 3) return seats.join(', ');
-  return '${seats.first} and ${seats.length - 1} more';
+  ]);
 }
 
 /// The code printed on the ticket and the coach — "AC 3 Tier" -> "3A".

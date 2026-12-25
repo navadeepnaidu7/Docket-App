@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' show lerpDouble;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -21,6 +20,7 @@ import '../../../ids/domain/id_document.dart';
 import '../../../ids/presentation/wallet_id_card.dart';
 import '../../../ids/presentation/id_document_screen.dart';
 import '../../../passport/domain/passport_profile.dart';
+import '../../../tickets/presentation/ghost_card_shimmer.dart';
 import '../wallet_passport_card.dart';
 import 'dot_indicator.dart';
 import 'wallet_filter_controls.dart';
@@ -576,184 +576,138 @@ class _FilteredEmptyState extends StatelessWidget {
   }
 }
 
-class EmptyDocsPreview extends StatefulWidget {
+class EmptyDocsPreview extends StatelessWidget {
   const EmptyDocsPreview({super.key});
 
+  static final List<GhostCard> _cards = <GhostCard>[
+    _card(
+      offset: const Offset(-18, 14),
+      rotation: -0.13,
+      scale: 0.90,
+      color: const Color(0xFF2A9D8F),
+      shineLead: -28,
+      alpha: 0.48,
+    ),
+    _card(
+      offset: const Offset(16, 4),
+      rotation: 0.10,
+      scale: 0.95,
+      color: const Color(0xFF7C5CBF),
+      shineLead: 18,
+      alpha: 0.56,
+    ),
+    _card(
+      offset: Offset.zero,
+      rotation: -0.02,
+      scale: 1.0,
+      color: const Color(0xFF4C7CFF),
+      shineLead: 0,
+      alpha: 0.70,
+    ),
+  ];
+
+  static GhostCard _card({
+    required Offset offset,
+    required double rotation,
+    required double scale,
+    required Color color,
+    required double shineLead,
+    required double alpha,
+  }) => GhostCard(
+    offset: offset,
+    rotation: rotation,
+    scale: scale,
+    shineLead: shineLead,
+    alpha: alpha,
+    clipper: ShapeBorderClipper(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+    ),
+    face: _GhostDocFace(color: color, alpha: alpha),
+  );
+
   @override
-  State<EmptyDocsPreview> createState() => _EmptyDocsPreviewState();
+  Widget build(BuildContext context) => GhostCardShimmer(
+    size: const Size(220, 164),
+    period: const Duration(milliseconds: 2200),
+    travel: 130,
+    shine: const GhostShine(
+      width: 34,
+      overhang: 26,
+      angle: -0.45,
+      opacity: 0.38,
+    ),
+    cards: _cards,
+  );
 }
 
-class _EmptyDocsPreviewState extends State<EmptyDocsPreview>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _shimmerCtrl;
+class _GhostDocFace extends StatelessWidget {
+  const _GhostDocFace({required this.color, required this.alpha});
 
-  @override
-  void initState() {
-    super.initState();
-    _shimmerCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 2200),
-    )..repeat();
-  }
-
-  @override
-  void dispose() {
-    _shimmerCtrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _shimmerCtrl,
-      builder: (context, _) {
-        final double shimmerX = lerpDouble(-130, 130, _shimmerCtrl.value)!;
-        return SizedBox(
-          width: 220,
-          height: 164,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              GhostDocCard(
-                offset: const Offset(-18, 14),
-                rotation: -0.13,
-                scale: 0.90,
-                color: const Color(0xFF2A9D8F),
-                shimmerX: shimmerX - 28,
-                alpha: 0.48,
-              ),
-              GhostDocCard(
-                offset: const Offset(16, 4),
-                rotation: 0.10,
-                scale: 0.95,
-                color: const Color(0xFF7C5CBF),
-                shimmerX: shimmerX + 18,
-                alpha: 0.56,
-              ),
-              GhostDocCard(
-                offset: Offset.zero,
-                rotation: -0.02,
-                scale: 1.0,
-                color: const Color(0xFF4C7CFF),
-                shimmerX: shimmerX,
-                alpha: 0.70,
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-}
-
-class GhostDocCard extends StatelessWidget {
-  const GhostDocCard({
-    super.key,
-    required this.offset,
-    required this.rotation,
-    required this.scale,
-    required this.color,
-    required this.shimmerX,
-    required this.alpha,
-  });
-
-  final Offset offset;
-  final double rotation;
-  final double scale;
   final Color color;
-  final double shimmerX;
   final double alpha;
 
   @override
   Widget build(BuildContext context) {
-    return Transform.translate(
-      offset: offset,
-      child: Transform.rotate(
-        angle: rotation,
-        child: Transform.scale(
-          scale: scale,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(24),
-            child: Container(
-              width: 168,
-              height: 108,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(24),
-                color: Colors.white.withValues(alpha: 0.52),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.78)),
-                boxShadow: [
-                  BoxShadow(
-                    color: color.withValues(alpha: 0.16 * alpha),
-                    blurRadius: 28,
-                    offset: const Offset(0, 14),
+    return Container(
+      width: 168,
+      height: 108,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        color: Colors.white.withValues(alpha: 0.52),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.78)),
+        boxShadow: [
+          BoxShadow(
+            color: color.withValues(alpha: 0.16 * alpha),
+            blurRadius: 28,
+            offset: const Offset(0, 14),
+          ),
+        ],
+      ),
+      // The hard edge meets the outline; an antialiased one leaves a seam.
+      child: ClipRect(
+        clipBehavior: Clip.hardEdge,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      color.withValues(alpha: 0.16 * alpha),
+                      Colors.white.withValues(alpha: 0.34),
+                    ],
                   ),
-                ],
-              ),
-              child: Stack(
-                children: [
-                  Positioned.fill(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [
-                            color.withValues(alpha: 0.16 * alpha),
-                            Colors.white.withValues(alpha: 0.34),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    left: 18,
-                    top: 20,
-                    child: Container(
-                      width: 42,
-                      height: 30,
-                      decoration: BoxDecoration(
-                        color: color.withValues(alpha: 0.18 * alpha),
-                        borderRadius: BorderRadius.circular(9),
-                      ),
-                    ),
-                  ),
-                  for (int i = 0; i < 3; i++)
-                    Positioned(
-                      left: 18,
-                      right: 22 + i * 18,
-                      bottom: 22 + i * 15,
-                      child: Container(
-                        height: 5,
-                        decoration: BoxDecoration(
-                          color: color.withValues(alpha: 0.16 * alpha),
-                          borderRadius: BorderRadius.circular(99),
-                        ),
-                      ),
-                    ),
-                  Positioned(
-                    left: shimmerX,
-                    top: -26,
-                    bottom: -26,
-                    child: Transform.rotate(
-                      angle: -0.45,
-                      child: Container(
-                        width: 34,
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [
-                              Colors.white.withValues(alpha: 0),
-                              Colors.white.withValues(alpha: 0.38 * alpha),
-                              Colors.white.withValues(alpha: 0),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
-          ),
+            Positioned(
+              left: 18,
+              top: 20,
+              child: Container(
+                width: 42,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.18 * alpha),
+                  borderRadius: BorderRadius.circular(9),
+                ),
+              ),
+            ),
+            for (int i = 0; i < 3; i++)
+              Positioned(
+                left: 18,
+                right: 22 + i * 18,
+                bottom: 22 + i * 15,
+                child: Container(
+                  height: 5,
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.16 * alpha),
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
     );

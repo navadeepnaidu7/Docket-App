@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 
+import '../../../core/async/serial_queue.dart';
 import '../application/ticket_code_scanner.dart';
 import '../domain/calendar_import.dart';
 import '../domain/pass_catalog.dart';
@@ -68,34 +69,59 @@ class DocketApiClient implements DocketApi, TrainJourneyApi, CalendarImportApi {
   final http.Client _http;
 
   static const Duration _httpTimeout = Duration(seconds: 30);
+  static const String _accountFallback =
+      'Could not complete the account request. Try again.';
+
+  /// The refresh in flight, shared by every request it will unblock.
+  Future<ApiTokens>? _refreshing;
+
+  /// Runs read-then-write session updates one at a time, so none of them can
+  /// put back tokens that another has just replaced.
+  final SerialQueue _sessionWrites = SerialQueue();
 
   Future<void> registerDevice({
     required String token,
     required String timezone,
   }) async {
-    await _notificationRequest('POST', '/v1/devices', {
-      'token': token,
-      'platform': 'android',
-      'deviceLabel': 'Docket Android',
-      'timezone': timezone,
-    });
+    await _send(
+      'POST',
+      '/v1/devices',
+      body: {
+        'token': token,
+        'platform': 'android',
+        'deviceLabel': 'Docket Android',
+        'timezone': timezone,
+      },
+      fallback: _accountFallback,
+    );
   }
 
   Future<void> unregisterDevice(String token) async {
-    await _notificationRequest('DELETE', '/v1/devices', {'token': token});
+    await _send(
+      'DELETE',
+      '/v1/devices',
+      body: {'token': token},
+      fallback: _accountFallback,
+    );
   }
 
-  Future<Map<String, dynamic>> fetchNotificationPreferences() async => _jsonMap(
-    (await _notificationRequest('GET', '/v1/me/notification-preferences')).body,
-  );
+  Future<Map<String, dynamic>> fetchNotificationPreferences() async {
+    final res = await _send(
+      'GET',
+      '/v1/me/notification-preferences',
+      fallback: _accountFallback,
+    );
+    return _jsonObject(res.body, 'preferences');
+  }
 
   Future<void> putNotificationPreferences(
     Map<String, dynamic> preferences,
   ) async {
-    await _notificationRequest(
+    await _send(
       'PUT',
       '/v1/me/notification-preferences',
-      preferences,
+      body: preferences,
+      fallback: _accountFallback,
     );
   }
 
@@ -103,9 +129,12 @@ class DocketApiClient implements DocketApi, TrainJourneyApi, CalendarImportApi {
   Future<void> deleteAccount() async {
     final before = await session.readSession();
     try {
-      final response = await _notificationRequest('DELETE', '/v1/me', {
-        'confirm': 'DELETE',
-      });
+      final response = await _send(
+        'DELETE',
+        PassApiPaths.me,
+        body: {'confirm': 'DELETE'},
+        fallback: _accountFallback,
+      );
       if (response.statusCode != 204) {
         throw const PassIngestException(
           PassIngestCode.failed,
@@ -115,77 +144,47 @@ class DocketApiClient implements DocketApi, TrainJourneyApi, CalendarImportApi {
     } catch (_) {
       // Authentication retry may clear expired credentials. Deletion failure
       // must preserve the phone's session and identity as well as its passes.
+      // Tokens rotated by that retry are newer than [before] and must stay.
       if (before != null) {
-        await session.write(
-          before.tokens,
-          user: before.user,
-          developerSession: before.developerSession,
-        );
+        await _sessionWrites.run(() async {
+          if (await session.read() != null) return;
+          await session.write(
+            before.tokens,
+            user: before.user,
+            developerSession: before.developerSession,
+          );
+        });
       }
       rethrow;
     }
   }
 
-  Future<http.Response> _notificationRequest(
-    String method,
-    String path, [
-    Map<String, dynamic>? body,
-  ]) async {
-    final response = await _authed(
-      (headers) => _withTimeout(() {
-        final h = {...headers, 'Content-Type': 'application/json'};
-        return switch (method) {
-          'GET' => _http.get(_uri(path), headers: h),
-          'POST' => _http.post(_uri(path), headers: h, body: jsonEncode(body)),
-          'PUT' => _http.put(_uri(path), headers: h, body: jsonEncode(body)),
-          _ => _http.delete(_uri(path), headers: h, body: jsonEncode(body)),
-        };
-      }),
-    );
-    _throwIfFailed(
-      response,
-      fallback: 'Could not complete the account request. Try again.',
-    );
-    return response;
-  }
-
   @override
   Future<void> refreshTrainJourney(String id) async {
-    final response = await _authed(
-      (headers) => _withTimeout(
-        () => _http.post(_uri('/tickets/$id/refresh'), headers: headers),
-      ),
-    );
-    _throwIfFailed(
-      response,
+    await _send(
+      'POST',
+      '/tickets/$id/refresh',
       fallback: 'Railway details are unavailable. Please try again later.',
     );
   }
 
   @override
-  Future<CalendarConnectionStatus> fetchCalendarStatus() async {
-    final http.Response res = await _authed(
-      (Map<String, String> headers) => _withTimeout(
-        () => _http.get(_uri(PassApiPaths.googleCalendar), headers: headers),
-      ),
-    );
-    _throwIfCalendarFailed(res);
-    return CalendarConnectionStatus.fromJson(_jsonMap(res.body));
-  }
+  Future<CalendarConnectionStatus> fetchCalendarStatus() async =>
+      CalendarConnectionStatus.fromJson(
+        _jsonObject(
+          (await _calendar('GET', PassApiPaths.googleCalendar)).body,
+          'calendar',
+        ),
+      );
 
   @override
   Future<Uri> startCalendarConnect() async {
-    final http.Response res = await _authed(
-      (Map<String, String> headers) => _withTimeout(
-        () => _http.post(
-          _uri(PassApiPaths.googleCalendarConnect),
-          headers: headers,
-        ),
-      ),
+    final http.Response res = await _calendar(
+      'POST',
+      PassApiPaths.googleCalendarConnect,
     );
-    _throwIfCalendarFailed(res);
     final Uri? url = Uri.tryParse(
-      _jsonMap(res.body)['authorizationUrl']?.toString() ?? '',
+      _jsonObject(res.body, 'calendar')['authorizationUrl']?.toString() ?? '',
     );
     // Only ever hand Google's own consent page to the browser.
     if (url == null ||
@@ -200,36 +199,22 @@ class DocketApiClient implements DocketApi, TrainJourneyApi, CalendarImportApi {
   }
 
   @override
-  Future<CalendarConnectionStatus> requestCalendarSync() async {
-    final http.Response res = await _authed(
-      (Map<String, String> headers) => _withTimeout(
-        () =>
-            _http.post(_uri(PassApiPaths.googleCalendarSync), headers: headers),
-      ),
-    );
-    _throwIfCalendarFailed(res);
-    return CalendarConnectionStatus.fromJson(_jsonMap(res.body));
-  }
+  Future<CalendarConnectionStatus> requestCalendarSync() async =>
+      CalendarConnectionStatus.fromJson(
+        _jsonObject(
+          (await _calendar('POST', PassApiPaths.googleCalendarSync)).body,
+          'calendar',
+        ),
+      );
 
   @override
-  Future<void> disconnectCalendar() async {
-    final http.Response res = await _authed(
-      (Map<String, String> headers) => _withTimeout(
-        () => _http.delete(_uri(PassApiPaths.googleCalendar), headers: headers),
-      ),
-    );
-    _throwIfCalendarFailed(res);
-  }
+  Future<void> disconnectCalendar() =>
+      _calendar('DELETE', PassApiPaths.googleCalendar);
 
-  Map<String, dynamic> _jsonMap(String body) {
-    final Object? decoded = body.isEmpty ? null : jsonDecode(body);
-    if (decoded is! Map) {
-      throw const CalendarImportException(
-        'failed',
-        'The server sent an unexpected calendar response.',
-      );
-    }
-    return Map<String, dynamic>.from(decoded);
+  Future<http.Response> _calendar(String method, String path) async {
+    final http.Response res = await _send(method, path);
+    _throwIfCalendarFailed(res);
+    return res;
   }
 
   void _throwIfCalendarFailed(http.Response res) {
@@ -237,17 +222,9 @@ class DocketApiClient implements DocketApi, TrainJourneyApi, CalendarImportApi {
     if (res.statusCode == 401) {
       _throwIfFailed(res, fallback: '');
     }
-    String code = 'failed';
-    String? message;
-    int? retryAfter = int.tryParse(res.headers['retry-after'] ?? '');
-    try {
-      final Object? decoded = jsonDecode(res.body);
-      if (decoded is Map) {
-        code = decoded['code']?.toString() ?? code;
-        message = decoded['error']?.toString();
-        retryAfter ??= (decoded['retryAfterSeconds'] as num?)?.toInt();
-      }
-    } catch (_) {}
+    final Map<String, dynamic> error = _errorJson(res);
+    final String code = error['code']?.toString() ?? 'failed';
+    final String? message = error['error']?.toString();
     throw CalendarImportException(
       code,
       code == 'failed' && (message == null || message.isEmpty)
@@ -255,19 +232,8 @@ class DocketApiClient implements DocketApi, TrainJourneyApi, CalendarImportApi {
           : calendarReasonCopy(code) == calendarReasonCopy(null)
           ? (message ?? calendarReasonCopy(null))
           : calendarReasonCopy(code),
-      retryAfterSeconds: retryAfter,
+      retryAfterSeconds: _retryAfter(res, error),
     );
-  }
-
-  Future<T> _withTimeout<T>(Future<T> Function() operation) async {
-    try {
-      return await operation().timeout(_httpTimeout);
-    } on TimeoutException {
-      throw const PassIngestException(
-        PassIngestCode.failed,
-        'The request timed out. Check your connection and try again.',
-      );
-    }
   }
 
   Uri _uri(String path, [Map<String, String>? query]) {
@@ -298,18 +264,12 @@ class DocketApiClient implements DocketApi, TrainJourneyApi, CalendarImportApi {
 
   @override
   Future<PassListResponse> fetchPasses({TicketStatus? status}) async {
-    final http.Response res = await _authed(
-      (Map<String, String> headers) => _withTimeout(
-        () => _http.get(
-          _uri(
-            PassApiPaths.passes,
-            status == null ? null : <String, String>{'status': status.toJson()},
-          ),
-          headers: headers,
-        ),
-      ),
+    final http.Response res = await _send(
+      'GET',
+      PassApiPaths.passes,
+      query: status == null ? null : {'status': status.toJson()},
+      fallback: 'Could not load passes.',
     );
-    _throwIfFailed(res, fallback: 'Could not load passes.');
     if (res.bodyBytes.length < 64 * 1024) return _decodePassList(res);
 
     // Decode both the text and the models off the UI isolate for large
@@ -323,30 +283,16 @@ class DocketApiClient implements DocketApi, TrainJourneyApi, CalendarImportApi {
     return compute(_decodePassList, payload, debugLabel: 'decode pass list');
   }
 
-  static PassListResponse _decodePassList(http.Response res) {
-    final Object? body = jsonDecode(res.body);
-    if (body is! Map<String, dynamic>) {
-      throw const PassIngestException(
-        PassIngestCode.failed,
-        'The server sent an unexpected passes response.',
-      );
-    }
-    return PassListResponse.fromJson(body);
-  }
+  static PassListResponse _decodePassList(http.Response res) =>
+      PassListResponse.fromJson(_jsonObject(res.body, 'passes'));
 
   @override
   Future<WalletPassItem?> fetchPassById(String id) async {
-    final http.Response res = await _authed(
-      (Map<String, String> headers) => _withTimeout(
-        () => _http.get(_uri(PassApiPaths.passById(id)), headers: headers),
-      ),
-    );
+    final http.Response res = await _send('GET', PassApiPaths.passById(id));
     if (res.statusCode == 404) return null;
     _throwIfFailed(res, fallback: 'Could not load that pass.');
-    final Object? body = jsonDecode(res.body);
-    if (body is! Map) return null;
     try {
-      return walletPassItemFromJson(Map<String, dynamic>.from(body));
+      return walletPassItemFromJson(_jsonObject(res.body, 'pass'));
     } catch (_) {
       return null;
     }
@@ -362,14 +308,13 @@ class DocketApiClient implements DocketApi, TrainJourneyApi, CalendarImportApi {
     List<ScannedTicketCode> moreCodes = const <ScannedTicketCode>[],
     String? attachToPassId,
   }) async {
-    final http.Response res = await _authed((
-      Map<String, String> headers,
-    ) async {
+    // Built per attempt: a sent multipart request cannot be replayed.
+    final http.Response res = await _authed((ApiTokens tokens) {
       final http.MultipartRequest req = http.MultipartRequest(
         'POST',
         _uri(PassApiPaths.extract),
       );
-      req.headers.addAll(headers);
+      req.headers.addAll(_headers(tokens));
       req.fields['category'] = categoryHint;
       if (attachToPassId != null) req.fields['attachToPassId'] = attachToPassId;
       // The code decoded on device, when there was one. Sent as fields rather
@@ -407,10 +352,7 @@ class DocketApiClient implements DocketApi, TrainJourneyApi, CalendarImportApi {
           contentType: MediaType.parse(mimeType),
         ),
       );
-      return _withTimeout(() async {
-        final http.StreamedResponse streamed = await _http.send(req);
-        return http.Response.fromStream(streamed);
-      });
+      return _dispatch(req);
     });
     _throwIfFailed(res, fallback: 'Could not read that ticket.');
     return _ticketIdFrom(res.body);
@@ -418,45 +360,80 @@ class DocketApiClient implements DocketApi, TrainJourneyApi, CalendarImportApi {
 
   @override
   Future<void> deletePass(String id) async {
-    final http.Response res = await _authed(
-      (Map<String, String> headers) => _withTimeout(
-        () => _http.delete(_uri(PassApiPaths.passById(id)), headers: headers),
-      ),
-    );
+    final http.Response res = await _send('DELETE', PassApiPaths.passById(id));
     if (res.statusCode == 404) return;
     _throwIfFailed(res, fallback: 'Could not remove that pass.');
   }
 
   @override
   Future<String> createFromPnr(String pnr) async {
-    final http.Response res = await _authed(
-      (Map<String, String> headers) => _withTimeout(
-        () => _http.post(
-          _uri(PassApiPaths.tickets),
-          headers: <String, String>{
-            ...headers,
-            'Content-Type': 'application/json',
-          },
-          body: jsonEncode(<String, String>{'pnr': pnr}),
-        ),
-      ),
+    final http.Response res = await _send(
+      'POST',
+      PassApiPaths.tickets,
+      body: {'pnr': pnr},
+      fallback: 'Could not add that PNR.',
     );
-    _throwIfFailed(res, fallback: 'Could not add that PNR.');
     return _ticketIdFrom(res.body);
   }
 
-  Future<http.Response> _authed(
-    Future<http.Response> Function(Map<String, String> headers) send,
-  ) async {
-    ApiTokens tokens = await _ensureTokens();
-    http.Response res = await send(_headers(tokens.accessToken));
-    if (res.statusCode != 401) return res;
-    tokens = await _refresh(tokens);
-    return send(_headers(tokens.accessToken));
+  /// Sends an authenticated request. A failed status throws [fallback], or is
+  /// left to the caller when that is null.
+  Future<http.Response> _send(
+    String method,
+    String path, {
+    Map<String, String>? query,
+    Map<String, dynamic>? body,
+    String? fallback,
+  }) async {
+    final http.Response res = await _authed(
+      (ApiTokens tokens) =>
+          _request(method, path, tokens: tokens, query: query, body: body),
+    );
+    if (fallback != null) _throwIfFailed(res, fallback: fallback);
+    return res;
   }
 
-  Map<String, String> _headers(String access) => <String, String>{
-    'Authorization': 'Bearer $access',
+  Future<http.Response> _request(
+    String method,
+    String path, {
+    ApiTokens? tokens,
+    Map<String, String>? query,
+    Map<String, dynamic>? body,
+  }) {
+    final http.Request req = http.Request(method, _uri(path, query))
+      ..headers.addAll(_headers(tokens));
+    if (body != null) {
+      req.headers['Content-Type'] = 'application/json';
+      req.body = jsonEncode(body);
+    }
+    return _dispatch(req);
+  }
+
+  Future<http.Response> _dispatch(http.BaseRequest request) async {
+    try {
+      return await _http
+          .send(request)
+          .then(http.Response.fromStream)
+          .timeout(_httpTimeout);
+    } on TimeoutException {
+      throw const PassIngestException(
+        PassIngestCode.failed,
+        'The request timed out. Check your connection and try again.',
+      );
+    }
+  }
+
+  Future<http.Response> _authed(
+    Future<http.Response> Function(ApiTokens tokens) send,
+  ) async {
+    final ApiTokens tokens = await _ensureTokens();
+    final http.Response res = await send(tokens);
+    if (res.statusCode != 401) return res;
+    return send(await _refresh(tokens));
+  }
+
+  Map<String, String> _headers(ApiTokens? tokens) => <String, String>{
+    if (tokens != null) 'Authorization': 'Bearer ${tokens.accessToken}',
     'Accept': 'application/json',
   };
 
@@ -471,7 +448,11 @@ class DocketApiClient implements DocketApi, TrainJourneyApi, CalendarImportApi {
             : 'Sign in with Google first.',
       );
     }
-    return _exchange(devIdToken.trim());
+    final _AuthPayload payload = await _exchange(
+      devIdToken.trim(),
+      developerSession: true,
+    );
+    return payload.tokens;
   }
 
   /// Exchange a Google ID token for a Docket session.
@@ -479,27 +460,31 @@ class DocketApiClient implements DocketApi, TrainJourneyApi, CalendarImportApi {
     String idToken, {
     bool developerSession = false,
   }) async {
-    final _AuthPayload payload = await _postGoogle(idToken);
-    await session.write(
-      payload.tokens,
-      user: payload.user,
+    final _AuthPayload payload = await _exchange(
+      idToken,
       developerSession: developerSession,
     );
     return payload.user;
   }
 
   Future<ApiUser> fetchMe() async {
-    final http.Response res = await _authed(
-      (Map<String, String> headers) => _withTimeout(
-        () => _http.get(_uri(PassApiPaths.me), headers: headers),
-      ),
+    final http.Response res = await _send(
+      'GET',
+      PassApiPaths.me,
+      fallback: 'Could not load your account.',
     );
-    _throwIfFailed(res, fallback: 'Could not load your account.');
-    final ApiUser user = _userFrom(res.body);
-    final ApiTokens? tokens = await session.read();
-    if (tokens != null) {
-      await session.write(tokens, user: user);
+    final ApiUser user = ApiUser.fromJson(_jsonObject(res.body, 'account'));
+    if (user.isEmpty) {
+      throw const PassIngestException(
+        PassIngestCode.failed,
+        'The server sent an empty account.',
+      );
     }
+    await _sessionWrites.run(() async {
+      final StoredApiSession? stored = await session.readSession();
+      if (stored == null || (stored.user?.id ?? user.id) != user.id) return;
+      await session.write(stored.tokens, user: user);
+    });
     return user;
   }
 
@@ -508,50 +493,28 @@ class DocketApiClient implements DocketApi, TrainJourneyApi, CalendarImportApi {
     if (stored != null && !stored.tokens.isEmpty) {
       try {
         await _authed(
-          (Map<String, String> headers) => _withTimeout(
-            () => _http.post(
-              _uri(PassApiPaths.authLogout),
-              headers: <String, String>{
-                ...headers,
-                'Content-Type': 'application/json',
-              },
-              body: jsonEncode(<String, Object>{
-                'refreshToken': stored.tokens.refreshToken,
-                'all': all,
-              }),
-            ),
+          (ApiTokens tokens) => _request(
+            'POST',
+            PassApiPaths.authLogout,
+            tokens: tokens,
+            body: {'refreshToken': tokens.refreshToken, 'all': all},
           ),
         );
       } catch (_) {
         // Local sign-out still has to happen if the server is unreachable.
       }
     }
-    await session.clear();
+    await _sessionWrites.run(session.clear);
   }
 
-  Future<ApiTokens> _exchange(String idToken) async {
-    final _AuthPayload payload = await _postGoogle(idToken);
-    await session.write(
-      payload.tokens,
-      user: payload.user,
-      developerSession: true,
-    );
-    return payload.tokens;
-  }
-
-  Future<_AuthPayload> _postGoogle(String idToken) async {
-    final http.Response res = await _withTimeout(
-      () => _http.post(
-        _uri(PassApiPaths.authGoogle),
-        headers: const <String, String>{
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-        },
-        body: jsonEncode(<String, String>{
-          'idToken': idToken,
-          'deviceLabel': 'docket-app',
-        }),
-      ),
+  Future<_AuthPayload> _exchange(
+    String idToken, {
+    required bool developerSession,
+  }) async {
+    final http.Response res = await _request(
+      'POST',
+      PassApiPaths.authGoogle,
+      body: {'idToken': idToken, 'deviceLabel': 'docket-app'},
     );
     if (res.statusCode == 401 || res.statusCode == 403) {
       throw const PassIngestException(
@@ -560,53 +523,70 @@ class DocketApiClient implements DocketApi, TrainJourneyApi, CalendarImportApi {
       );
     }
     _throwIfFailed(res, fallback: 'Could not sign in to the server.');
-    return _authPayloadFrom(res.body);
-  }
-
-  Future<ApiTokens> _refresh(ApiTokens current) async {
-    if (current.refreshToken.isEmpty) {
-      await session.clear();
-      throw const PassIngestException(
-        PassIngestCode.needsAuth,
-        'Session expired. Sign in again.',
-      );
-    }
-    final http.Response res = await _withTimeout(
-      () => _http.post(
-        _uri(PassApiPaths.authRefresh),
-        headers: const <String, String>{
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-        },
-        body: jsonEncode(<String, String>{
-          'refreshToken': current.refreshToken,
-        }),
+    final _AuthPayload payload = _authPayloadFrom(res.body);
+    await _sessionWrites.run(
+      () => session.write(
+        payload.tokens,
+        user: payload.user,
+        developerSession: developerSession,
       ),
     );
-    if (res.statusCode == 401) {
-      await session.clear();
-      throw const PassIngestException(
-        PassIngestCode.needsAuth,
-        'Session expired. Sign in again.',
-      );
-    }
-    _throwIfFailed(res, fallback: 'Could not refresh the session.');
-    final ApiTokens tokens = _tokensFrom(res.body);
-    await session.write(tokens);
-    return tokens;
+    return payload;
   }
 
-  ApiTokens _tokensFrom(String body) => _authPayloadFrom(body).tokens;
+  /// Replaces the [rejected] tokens once, however many requests ask.
+  ///
+  /// The server rotates refresh tokens and treats a second use of one as theft,
+  /// revoking every session the account has. So parallel 401s must share one
+  /// call, and a 401 that arrives late must pick up the tokens already stored.
+  Future<ApiTokens> _refresh(ApiTokens rejected) async {
+    final Future<ApiTokens>? pending = _refreshing;
+    if (pending != null) {
+      final ApiTokens tokens = await pending;
+      if (tokens.refreshToken != rejected.refreshToken) return tokens;
+    }
+    return _refreshing ??= _rotate(
+      rejected,
+    ).whenComplete(() => _refreshing = null);
+  }
+
+  Future<ApiTokens> _rotate(ApiTokens rejected) async {
+    const PassIngestException expired = PassIngestException(
+      PassIngestCode.needsAuth,
+      'Session expired. Sign in again.',
+    );
+    final ApiTokens? stored = await session.read();
+    if (stored == null) throw expired;
+    if (stored.refreshToken != rejected.refreshToken) return stored;
+
+    ApiTokens? rotated;
+    if (stored.refreshToken.isNotEmpty) {
+      final http.Response res = await _request(
+        'POST',
+        PassApiPaths.authRefresh,
+        body: {'refreshToken': stored.refreshToken},
+      );
+      if (res.statusCode != 401) {
+        _throwIfFailed(res, fallback: 'Could not refresh the session.');
+        rotated = _authPayloadFrom(res.body).tokens;
+      }
+    }
+    return _sessionWrites.run(() async {
+      // Signing out, or in again, while this was in flight takes precedence.
+      final ApiTokens? latest = await session.read();
+      if (latest == null) throw expired;
+      if (latest.refreshToken != stored.refreshToken) return latest;
+      if (rotated == null) {
+        await session.clear();
+        throw expired;
+      }
+      await session.write(rotated);
+      return rotated;
+    });
+  }
 
   _AuthPayload _authPayloadFrom(String body) {
-    final Object? decoded = jsonDecode(body);
-    if (decoded is! Map) {
-      throw const PassIngestException(
-        PassIngestCode.failed,
-        'The server sent an unexpected auth response.',
-      );
-    }
-    final Map<String, dynamic> map = Map<String, dynamic>.from(decoded);
+    final Map<String, dynamic> map = _jsonObject(body, 'auth');
     final ApiTokens tokens = ApiTokens.fromJson(map);
     if (tokens.isEmpty) {
       throw const PassIngestException(
@@ -631,33 +611,22 @@ class DocketApiClient implements DocketApi, TrainJourneyApi, CalendarImportApi {
     return _AuthPayload(tokens: tokens, user: user);
   }
 
-  ApiUser _userFrom(String body) {
-    final Object? decoded = jsonDecode(body);
-    if (decoded is! Map) {
-      throw const PassIngestException(
-        PassIngestCode.failed,
-        'The server sent an unexpected account response.',
-      );
+  static Map<String, dynamic> _jsonObject(String body, String what) {
+    Object? decoded;
+    try {
+      decoded = jsonDecode(body);
+    } on FormatException {
+      // Reported below: an empty or HTML body is as unusable as a list.
     }
-    final ApiUser user = ApiUser.fromJson(Map<String, dynamic>.from(decoded));
-    if (user.isEmpty) {
-      throw const PassIngestException(
-        PassIngestCode.failed,
-        'The server sent an empty account.',
-      );
-    }
-    return user;
+    if (decoded is Map<String, dynamic>) return decoded;
+    throw PassIngestException(
+      PassIngestCode.failed,
+      'The server sent an unexpected $what response.',
+    );
   }
 
   String _ticketIdFrom(String body) {
-    final Object? decoded = jsonDecode(body);
-    if (decoded is! Map) {
-      throw const PassIngestException(
-        PassIngestCode.failed,
-        'The server sent an unexpected ticket response.',
-      );
-    }
-    final String id = decoded['id']?.toString() ?? '';
+    final String id = _jsonObject(body, 'ticket')['id']?.toString() ?? '';
     if (id.isEmpty) {
       throw const PassIngestException(
         PassIngestCode.failed,
@@ -686,24 +655,17 @@ class DocketApiClient implements DocketApi, TrainJourneyApi, CalendarImportApi {
     if (res.statusCode == 429) {
       throw _rateLimited(res);
     }
+    final String error = _errorJson(res)['error']?.toString().trim() ?? '';
     throw PassIngestException(
       PassIngestCode.failed,
-      _errorMessage(res, fallback),
+      error.isEmpty ? fallback : error,
     );
   }
 
   PassIngestException _rateLimited(http.Response res) {
-    int? retryAfter = int.tryParse(res.headers['retry-after'] ?? '');
-    String? window;
-    try {
-      final Object? decoded = jsonDecode(res.body);
-      if (decoded is Map) {
-        retryAfter ??= (decoded['retryAfterSeconds'] is num)
-            ? (decoded['retryAfterSeconds'] as num).round()
-            : int.tryParse(decoded['retryAfterSeconds']?.toString() ?? '');
-        window = decoded['window']?.toString();
-      }
-    } catch (_) {}
+    final Map<String, dynamic> error = _errorJson(res);
+    final int? retryAfter = _retryAfter(res, error);
+    final String? window = error['window']?.toString();
     final String when;
     if (retryAfter != null && retryAfter > 0) {
       final int minutes = (retryAfter / 60).ceil();
@@ -721,15 +683,16 @@ class DocketApiClient implements DocketApi, TrainJourneyApi, CalendarImportApi {
     );
   }
 
-  String _errorMessage(http.Response res, String fallback) {
+  static int? _retryAfter(http.Response res, Map<String, dynamic> error) =>
+      int.tryParse(res.headers['retry-after'] ?? '') ??
+      num.tryParse(error['retryAfterSeconds']?.toString() ?? '')?.round();
+
+  static Map<String, dynamic> _errorJson(http.Response res) {
     try {
       final Object? decoded = jsonDecode(res.body);
-      if (decoded is Map) {
-        final String? error = decoded['error']?.toString();
-        if (error != null && error.trim().isNotEmpty) return error.trim();
-      }
+      if (decoded is Map<String, dynamic>) return decoded;
     } catch (_) {}
-    return fallback;
+    return const <String, dynamic>{};
   }
 }
 

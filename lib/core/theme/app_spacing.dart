@@ -13,7 +13,6 @@ abstract final class Space {
   static const double x5 = 20;
   static const double x6 = 24;
   static const double x8 = 32;
-  static const double x10 = 40;
 
   /// Horizontal screen inset. Everything in a prompt aligns to this: the
   /// headline, the input, the error, the CTA, and the review rows — so nothing

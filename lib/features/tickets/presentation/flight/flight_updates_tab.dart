@@ -8,7 +8,7 @@ import '../../domain/flight_format.dart';
 import '../../domain/flight_geo.dart';
 import '../../domain/flight_pass_models.dart';
 import '../pass_typography.dart';
-import '../train/train_journey_status.dart';
+import '../journey_clock.dart';
 import 'flight_journey_status.dart';
 import 'flight_route_map.dart';
 import 'flight_tones.dart';
@@ -359,7 +359,7 @@ class _Endpoint extends StatelessWidget {
         return TextSpan(
           children: <TextSpan>[
             TextSpan(text: '$verb '),
-            tone('${formatTrainMinutes(s)} late', pal.tones.amber),
+            tone('${formatJourneyMinutes(s)} late', pal.tones.amber),
           ],
         );
       }
@@ -367,7 +367,7 @@ class _Endpoint extends StatelessWidget {
         return TextSpan(
           children: <TextSpan>[
             TextSpan(text: '$verb '),
-            tone('${formatTrainMinutes(-s)} early', pal.tones.green),
+            tone('${formatJourneyMinutes(-s)} early', pal.tones.green),
           ],
         );
       }
@@ -385,8 +385,8 @@ class _Endpoint extends StatelessWidget {
           children: <TextSpan>[
             tone(
               arrival
-                  ? 'Expected ${formatTrainMinutes(s)} late'
-                  : 'Delayed ${formatTrainMinutes(s)}',
+                  ? 'Expected ${formatJourneyMinutes(s)} late'
+                  : 'Delayed ${formatJourneyMinutes(s)}',
               pal.tones.amber,
             ),
           ],
@@ -395,7 +395,7 @@ class _Endpoint extends StatelessWidget {
       if (early) {
         return TextSpan(
           children: <TextSpan>[
-            tone('$noun ${formatTrainMinutes(-s)} early', pal.tones.green),
+            tone('$noun ${formatJourneyMinutes(-s)} early', pal.tones.green),
           ],
         );
       }
@@ -412,7 +412,7 @@ class _Endpoint extends StatelessWidget {
         return TextSpan(
           text:
               '${arrival ? 'Arrives' : 'Departs'} in '
-              '${formatTrainMinutes(left.inMinutes)}',
+              '${formatJourneyMinutes(left.inMinutes)}',
         );
       }
       return TextSpan(text: FlightFormat.day(scheduled));

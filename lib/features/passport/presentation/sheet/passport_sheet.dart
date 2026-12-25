@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
@@ -8,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../../../../core/haptics/haptic_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../shared/widgets/bounce_tap.dart';
+import '../../../../shared/widgets/blur_resolve.dart';
 import '../../../onboarding/presentation/graphite/graphite_motion.dart';
 import 'passport_stage.dart';
 
@@ -392,42 +392,6 @@ class _PassportSheetState extends State<PassportSheet>
   }
 }
 
-/// Fade, blur and a short rise.
-class _Resolve extends StatelessWidget {
-  const _Resolve({
-    required this.amount,
-    required this.child,
-    this.rise = 10,
-    this.sigma = 9,
-  });
-
-  final double amount;
-  final double rise;
-  final double sigma;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final double a = amount.clamp(0.0, 1.0);
-    final double blur = (1 - a) * sigma;
-    return Opacity(
-      opacity: a,
-      child: Transform.translate(
-        offset: Offset(0, (1 - a) * rise),
-        child: ImageFiltered(
-          enabled: blur > 0.1,
-          imageFilter: ui.ImageFilter.blur(
-            sigmaX: blur,
-            sigmaY: blur,
-            tileMode: TileMode.decal,
-          ),
-          child: child,
-        ),
-      ),
-    );
-  }
-}
-
 /// Trades one child for the next through blur: the old leaves before the new
 /// arrives, so two sets of words never sit on top of each other.
 class _Swap extends StatelessWidget {
@@ -480,7 +444,7 @@ class _Swap extends StatelessWidget {
           AnimatedBuilder(
             animation: animation,
             child: child,
-            builder: (_, Widget? child) => _Resolve(
+            builder: (_, Widget? child) => BlurResolve(
               amount: animation.value,
               rise: rise,
               sigma: 8,

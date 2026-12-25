@@ -8,6 +8,7 @@ import '../../../../core/assets/app_assets.dart';
 import '../../../../core/haptics/haptic_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/wallet/wallet_items.dart';
+import '../../../../shared/widgets/cupertino_confirm.dart';
 import '../../../../shared/widgets/line_icon.dart';
 import '../../../../shared/widgets/wallet_empty_state.dart';
 import '../../application/trash_provider.dart';
@@ -181,30 +182,16 @@ class _ManageRow extends StatelessWidget {
   final VoidCallback onReveal;
   final VoidCallback onRemove;
 
-  Future<bool> _confirmRemove(BuildContext context) async {
-    final WalletRowMeta meta = WalletRowMeta.of(item);
+  Future<bool> _confirmRemove(BuildContext context) {
     HapticService.destructive();
-    final bool? ok = await showCupertinoDialog<bool>(
-      context: context,
-      builder: (BuildContext ctx) => CupertinoAlertDialog(
-        title: const Text('Remove from wallet?'),
-        content: Text(
-          '${meta.title} moves to Trash. You can restore it from there.',
-        ),
-        actions: <Widget>[
-          CupertinoDialogAction(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          CupertinoDialogAction(
-            isDestructiveAction: true,
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Remove'),
-          ),
-        ],
-      ),
+    return showCupertinoConfirmDialog(
+      context,
+      title: 'Remove from wallet?',
+      message:
+          '${WalletRowMeta.of(item).title} moves to Trash. '
+          'You can restore it from there.',
+      action: 'Remove',
     );
-    return ok ?? false;
   }
 
   @override

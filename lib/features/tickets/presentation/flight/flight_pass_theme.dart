@@ -1,35 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
-import '../../../../core/wallet/wallet_card_metrics.dart';
+import '../pass_face_theme.dart';
 
-/// Geometry for the 382 x 560 flight face — the train canvas, so every pass
-/// frames alike in the carousel.
-///
-/// Placed by baseline, like the train and bus faces, so the fallback font
-/// google_fonts paints before Geist resolves cannot make lines jump. Spec in
-/// `docs/features/flight-pass.md`.
+/// Where the flight face departs from [PassFaceMetrics]: the airport codes are
+/// the hero, so its journey and status lines sit on their own baselines. Spec
+/// in `docs/features/flight-pass.md`.
 abstract final class FlightPassMetrics {
-  FlightPassMetrics._();
-
-  static const double width = WalletCardMetrics.trainCanvasWidth;
-  static const double height = WalletCardMetrics.trainCanvasHeight;
-  static const Size canvas = WalletCardMetrics.trainCanvas;
-
-  static const double cornerR = 24;
-  static const double notchR = 10;
-
-  static const double inset = 26;
-  static const double contentRight = width - inset;
-  static const double contentWidth = width - 2 * inset;
-  static const double columnGap = 16;
-  static const double halfWidth = (contentWidth - columnGap) / 2;
-
-  // ── Header ──
-  static const double nameBaseline = 52;
-
-  static const double flightBaseline = 76;
-
   // ── Journey ──
   static const double cityBaseline = 118;
 
@@ -60,30 +36,25 @@ abstract final class FlightPassMetrics {
   static const double timeBaseline = 246;
   static const double terminalBaseline = 270;
 
-  /// The +1 marker hangs in the right margin, top-aligned to the arrival
-  /// time's cap line, so the time keeps the shared right edge.
+  /// The +1 marker, top-aligned to the arrival time's cap line.
   static const double dayMarkerBaseline =
       timeBaseline - FlightPassType.timeSize * 0.71 + 9;
-  static const double dayMarkerGap = 4;
 
   // ── Status ──
   static const double leadBaseline = 316;
   static const double detailBaseline = 342;
 
   // ── Stub ──
-  static const double tearY = 380;
-  static const double stubPad = 40;
-  static const double labelCap = FlightPassType.labelSize * 0.71;
-  static const double stubLabelBaseline = tearY + stubPad + labelCap;
-  static const double stubValueBaseline = stubLabelBaseline + 38;
+  static const double stubValueBaseline =
+      PassFaceMetrics.stubLabelBaseline + 38;
   static const double passengerLabelBaseline = stubValueBaseline + 32;
   static const double passengerBaseline = passengerLabelBaseline + 24;
 
-  /// The stub reads gate, seat, boarding: the first column starts at
-  /// [inset], the second is centred on the card, the third ends at
-  /// [contentRight].
+  /// The stub reads gate, seat, boarding: the first column starts at the
+  /// inset, the second is centred on the card, the third ends at the right
+  /// content edge.
   static const double seatWidth = 120;
-  static const double seatLeft = (width - seatWidth) / 2;
+  static const double seatLeft = (PassFaceMetrics.width - seatWidth) / 2;
 
   /// The gate as departure-board flaps, one per character, centred on the
   /// cap height of the seat and boarding time beside it.
@@ -95,64 +66,28 @@ abstract final class FlightPassMetrics {
       stubValueBaseline - FlightPassType.stubSize * 0.71 / 2;
 
   /// Room for the flaps before they would crowd the seat column.
-  static const double gateMaxWidth = seatLeft - inset - 4;
-
-  static const double notchFromBottom = height - tearY;
-
-  static const double passengerWidth = contentWidth;
+  static const double gateMaxWidth = seatLeft - PassFaceMetrics.inset - 4;
 }
 
-/// Type ramp — the train and bus faces', with the airport code promoted to
-/// the hero size. Geist only, never heavier than w700.
+/// What the flight face adds to [PassFaceType]: the airport code promoted to
+/// the hero size, and smaller times under it.
 abstract final class FlightPassType {
-  FlightPassType._();
-
   static const double codeSize = 56;
   static const double timeSize = 22;
-  static const double labelSize = 13;
-
-  static const List<FontFeature> _tabular = <FontFeature>[
-    FontFeature.tabularFigures(),
-  ];
-
-  static TextStyle name(Color c) => GoogleFonts.geist(
-    color: c,
-    fontSize: 20,
-    fontWeight: FontWeight.w600,
-    letterSpacing: -0.4,
-    height: 1.0,
-  );
-
-  static TextStyle date(Color c) => GoogleFonts.geist(
-    color: c,
-    fontSize: 15,
-    fontWeight: FontWeight.w500,
-    height: 1.0,
-  );
-
-  static TextStyle small(Color c) => GoogleFonts.geist(
-    color: c,
-    fontSize: 14,
-    fontWeight: FontWeight.w500,
-    height: 1.0,
-  );
+  static const double durationSize = 13;
+  static const double stubSize = 30;
+  static const double flapSize = 26;
 
   /// "BLR". Medium rather than light: three capitals have to carry the card.
-  static TextStyle code(Color c) => GoogleFonts.geist(
-    color: c,
-    fontSize: codeSize,
-    fontWeight: FontWeight.w500,
-    letterSpacing: -1.4,
-    height: 1.0,
-  );
+  static TextStyle code(Color c) =>
+      PassFaceType.style(c, codeSize, FontWeight.w500, tracking: -1.4);
 
-  static TextStyle time(Color c) => GoogleFonts.geist(
-    color: c,
-    fontSize: timeSize,
-    fontWeight: FontWeight.w600,
-    letterSpacing: -0.44,
-    height: 1.0,
-    fontFeatures: _tabular,
+  static TextStyle time(Color c) => PassFaceType.style(
+    c,
+    timeSize,
+    FontWeight.w600,
+    tracking: -0.44,
+    tabular: true,
   );
 
   /// A scheduled time beside its revision, struck through.
@@ -163,73 +98,19 @@ abstract final class FlightPassType {
     decorationThickness: 1.6,
   );
 
-  static const double durationSize = 13;
-
-  static TextStyle duration(Color c) => GoogleFonts.geist(
-    color: c,
-    fontSize: durationSize,
-    fontWeight: FontWeight.w500,
-    height: 1.0,
-    fontFeatures: _tabular,
-  );
-
-  static TextStyle dayMarker(Color c) => GoogleFonts.geist(
-    color: c,
-    fontSize: 12,
-    fontWeight: FontWeight.w600,
-    height: 1.0,
-  );
-
-  static TextStyle lead(Color c) => GoogleFonts.geist(
-    color: c,
-    fontSize: 24,
-    fontWeight: FontWeight.w500,
-    letterSpacing: -0.6,
-    height: 1.0,
-  );
-
-  static TextStyle detail(Color c) => GoogleFonts.geist(
-    color: c,
-    fontSize: 14.5,
-    fontWeight: FontWeight.w500,
-    height: 1.0,
-  );
-
-  static TextStyle label(Color c) => GoogleFonts.geist(
-    color: c,
-    fontSize: labelSize,
-    fontWeight: FontWeight.w500,
-    height: 1.0,
-  );
-
-  static TextStyle value(Color c) => GoogleFonts.geist(
-    color: c,
-    fontSize: 17,
-    fontWeight: FontWeight.w500,
-    letterSpacing: -0.17,
-    height: 1.0,
-    fontFeatures: _tabular,
-  );
-
-  static const double stubSize = 30;
-  static const double flapSize = 26;
+  static TextStyle duration(Color c) =>
+      PassFaceType.style(c, durationSize, FontWeight.w500, tabular: true);
 
   /// Gate, seat and boarding time — what a traveller looks for at the airport.
-  static TextStyle stub(Color c) => GoogleFonts.geist(
-    color: c,
-    fontSize: stubSize,
-    fontWeight: FontWeight.w600,
-    letterSpacing: -0.6,
-    height: 1.0,
-    fontFeatures: _tabular,
+  static TextStyle stub(Color c) => PassFaceType.style(
+    c,
+    stubSize,
+    FontWeight.w600,
+    tracking: -0.6,
+    tabular: true,
   );
 
   /// One character on a gate flap.
-  static TextStyle flap(Color c) => GoogleFonts.geist(
-    color: c,
-    fontSize: flapSize,
-    fontWeight: FontWeight.w600,
-    height: 1.0,
-    fontFeatures: _tabular,
-  );
+  static TextStyle flap(Color c) =>
+      PassFaceType.style(c, flapSize, FontWeight.w600, tabular: true);
 }

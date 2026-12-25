@@ -473,14 +473,6 @@ class AppTokens {
     return focused ? Colors.white : Colors.white.withValues(alpha: 0.62);
   }
 
-  static Color fieldBorder(ColorScheme scheme, {bool focused = false}) {
-    final bool dark = _isDark(scheme);
-    if (focused) return scheme.primary.withValues(alpha: 0.65);
-    return dark
-        ? scheme.onSurface.withValues(alpha: 0.10)
-        : Colors.white.withValues(alpha: 0.72);
-  }
-
   /// Fill for sheets and the Home menu. Opaque, with no blur behind it.
   ///
   /// These surfaces used to be 92-94% opaque over a sigma-24 backdrop blur, so

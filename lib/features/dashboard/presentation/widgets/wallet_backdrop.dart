@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/wallet/wallet_backdrop_tilt.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/motion/drift_clock.dart';
 import '../../../../core/motion/smooth_curves.dart';
 import '../../../../core/wallet/wallet_palette.dart';
 
@@ -29,89 +30,20 @@ class WalletBackdrop extends StatefulWidget {
   State<WalletBackdrop> createState() => _WalletBackdropState();
 }
 
-/// A slow looping drift that advances at a fixed low rate, on a timer.
-///
-/// The backdrop's two ambient drifts run over 14s and 30s. At a 390px width the
-/// nearer orb covers about 20px per second, so stepping it [_hz] times a second
-/// leaves at most ~1.6px of travel between steps at the fastest point of the
-/// sweep, across a blur hundreds of pixels wide that cannot show it.
-///
-/// This must not be an [AnimationController]. A running controller asks for a
-/// frame on every vsync, and every frame is composited and rasterised in full
-/// even when nothing repainted: the framework always submits a scene. With two
-/// controllers looping forever, the wallet never went idle. On a 120Hz panel it
-/// sent ~100 full frames a second at ~10ms of raster each, over the 8.3ms
-/// budget, so the GPU had no headroom left for a tab switch or a swipe. A timer
-/// asks for a frame only when the value actually moves.
-///
-/// Only the *ambient* clocks are slowed. The page position, the card tilt and
-/// the tab tint stay on the raw signal, because those follow a finger and have
-/// to land on the frame the finger is on.
-class _DriftClock extends ChangeNotifier {
-  static const int _hz = 20;
-  static const int _ambientSteps = 14 * _hz;
-  static const int _deepSteps = 30 * _hz;
-  int _step = 0;
-  Timer? _timer;
+class _WalletBackdropState extends State<WalletBackdrop>
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver, AmbientDrift {
+  late AnimationController _colorCtrl;
 
-  // Both loops advance on the same tick, with a single frame request.
-  double get ambient => (_step % _ambientSteps) / _ambientSteps;
-  double get deep => (_step % _deepSteps) / _deepSteps;
-
-  void start() {
-    _timer ??= Timer.periodic(
-      const Duration(milliseconds: 1000 ~/ _hz),
-      (_) => _tick(),
-    );
-  }
-
-  /// Pauses where it is; [start] resumes from the same point.
-  void stop() {
-    _timer?.cancel();
-    _timer = null;
-  }
-
-  /// Stops and returns to the start of the loop.
-  void reset() {
-    stop();
-    if (_step != 0) {
-      _step = 0;
-      notifyListeners();
-    }
-  }
-
-  void _tick() {
-    _step++;
-    notifyListeners();
-  }
+  /// True once the deferred start has fired.
+  bool _driftWanted = false;
+  Timer? _driftTimer;
 
   @override
-  void dispose() {
-    stop();
-    super.dispose();
-  }
-}
-
-class _WalletBackdropState extends State<WalletBackdrop>
-    with TickerProviderStateMixin, WidgetsBindingObserver {
-  late AnimationController _colorCtrl;
-  final _DriftClock _drift = _DriftClock();
-
-  /// Mirrors [TickerMode], which the dashboard uses to mute the backdrop while
-  /// Settings or the weather drawer covers it. Timers do not see it on their
-  /// own, so the drift listens and pauses itself.
-  ValueListenable<TickerModeData>? _tickerMode;
-
-  /// True once the deferred start has fired, so a later reduced-motion toggle
-  /// knows whether the drift is meant to be running.
-  bool _driftWanted = false;
-  bool _reducedMotion = false;
-  Timer? _driftTimer;
+  bool get wantsDrift => _driftWanted;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     _colorCtrl = AnimationController(
       vsync: this,
       duration: stepSwitchDuration,
@@ -123,47 +55,9 @@ class _WalletBackdropState extends State<WalletBackdrop>
       _driftTimer = Timer(const Duration(milliseconds: 480), () {
         if (!mounted) return;
         _driftWanted = true;
-        _syncDrift();
+        syncDrift();
       });
     });
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final ValueListenable<TickerModeData> tickerMode =
-        TickerMode.getValuesNotifier(context);
-    if (!identical(tickerMode, _tickerMode)) {
-      _tickerMode?.removeListener(_syncDrift);
-      _tickerMode = tickerMode..addListener(_syncDrift);
-    }
-    // Reduced motion keeps both loops at the initial composition.
-    final bool reduced = MediaQuery.disableAnimationsOf(context);
-    if (reduced == _reducedMotion) return;
-    _reducedMotion = reduced;
-    if (reduced) {
-      _drift.reset();
-    } else {
-      _syncDrift();
-    }
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) => _syncDrift();
-
-  // Unlike a ticker, a periodic timer keeps waking up in the background.
-  void _syncDrift() {
-    final state = WidgetsBinding.instance.lifecycleState;
-    final bool run =
-        _driftWanted &&
-        !_reducedMotion &&
-        (state == null || state == AppLifecycleState.resumed) &&
-        (_tickerMode?.value.enabled ?? true);
-    if (run) {
-      _drift.start();
-    } else {
-      _drift.stop();
-    }
   }
 
   @override
@@ -178,10 +72,7 @@ class _WalletBackdropState extends State<WalletBackdrop>
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
     _driftTimer?.cancel();
-    _tickerMode?.removeListener(_syncDrift);
-    _drift.dispose();
     _colorCtrl.dispose();
     super.dispose();
   }
@@ -196,7 +87,7 @@ class _WalletBackdropState extends State<WalletBackdrop>
           child: CustomPaint(
             painter: _WalletGradientPainter(
               isDark: theme.brightness == Brightness.dark,
-              drift: _drift,
+              drift: drift,
               tab: widget.tabAnimation ?? _colorCtrl,
               items: widget.items,
               pageNotifier: widget.pageNotifier,
@@ -222,7 +113,10 @@ class _WalletGradientPainter extends CustomPainter {
        );
 
   final bool isDark;
-  final _DriftClock drift;
+  static const Duration _ambientPeriod = Duration(seconds: 14);
+  static const Duration _deepPeriod = Duration(seconds: 30);
+
+  final DriftClock drift;
   final Animation<double> tab;
   final List<Object> items;
   final ValueListenable<double> pageNotifier;
@@ -280,8 +174,8 @@ class _WalletGradientPainter extends CustomPainter {
       _lastMix = ticketsMix;
     }
     final palette = _palette;
-    final ambientProgress = drift.ambient;
-    final deepProgress = drift.deep;
+    final ambientProgress = drift.loop(_ambientPeriod);
+    final deepProgress = drift.loop(_deepPeriod);
     final tilt = tiltNotifier?.value ?? Offset.zero;
     final isDragging = tiltNotifier?.dragging ?? false;
     final double w = size.width;
@@ -318,19 +212,14 @@ class _WalletGradientPainter extends CustomPainter {
       // of sigma = radius * blurFactor, in 1 GPU draw call with 0 blur passes.
       final double outer = radius * (1.0 + blurFactor * 1.45);
       final Offset center = Offset(cx, cy);
-      _orbPaint.shader = ui.Gradient.radial(
-        center,
-        outer,
-        <Color>[
-          color.withValues(alpha: alpha * 0.92),
-          color.withValues(alpha: alpha * 0.72),
-          color.withValues(alpha: alpha * 0.42),
-          color.withValues(alpha: alpha * 0.18),
-          color.withValues(alpha: alpha * 0.05),
-          color.withValues(alpha: 0.0),
-        ],
-        _orbStops,
-      );
+      _orbPaint.shader = ui.Gradient.radial(center, outer, <Color>[
+        color.withValues(alpha: alpha * 0.92),
+        color.withValues(alpha: alpha * 0.72),
+        color.withValues(alpha: alpha * 0.42),
+        color.withValues(alpha: alpha * 0.18),
+        color.withValues(alpha: alpha * 0.05),
+        color.withValues(alpha: 0.0),
+      ], _orbStops);
       canvas.drawCircle(center, outer, _orbPaint);
     }
 
@@ -411,17 +300,16 @@ class _WalletGradientPainter extends CustomPainter {
     // Soft vignette for depth (dark mode only; light mode is 0 alpha).
     if (isDark) {
       final Rect vignetteRect = Offset.zero & size;
-      if (_vignetteSize != size || _vignetteDark != isDark || _vignettePaint == null) {
+      if (_vignetteSize != size ||
+          _vignetteDark != isDark ||
+          _vignettePaint == null) {
         _vignetteSize = size;
         _vignetteDark = isDark;
         _vignettePaint = Paint()
           ..shader = RadialGradient(
             center: Alignment.center,
             radius: 1.05,
-            colors: [
-              Colors.transparent,
-              Colors.black.withValues(alpha: 0.28),
-            ],
+            colors: [Colors.transparent, Colors.black.withValues(alpha: 0.28)],
             stops: const [0.55, 1.0],
           ).createShader(vignetteRect);
       }

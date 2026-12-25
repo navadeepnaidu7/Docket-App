@@ -6,6 +6,7 @@ import '../../domain/flight_format.dart';
 import '../../domain/flight_pass_models.dart';
 import '../../domain/flight_trip.dart';
 import '../pass_face_layout.dart';
+import '../pass_face_theme.dart';
 import 'airline_logo.dart';
 import 'flight_aircraft_painter.dart';
 import 'flight_brand_style.dart';
@@ -59,9 +60,9 @@ class FlightTicketFace extends StatelessWidget {
     );
     final FlightJourneyStatus status = resolveFlightJourneyStatus(p, clock());
 
-    const double inset = FlightPassMetrics.inset;
-    const double width = FlightPassMetrics.contentWidth;
-    const double half = FlightPassMetrics.halfWidth;
+    const double inset = PassFaceMetrics.inset;
+    const double width = PassFaceMetrics.contentWidth;
+    const double half = PassFaceMetrics.halfWidth;
 
     final String duration = FlightFormat.duration(p.departAt, p.arriveAt);
     final int dayOffset = FlightFormat.arrivalDayOffset(
@@ -79,10 +80,6 @@ class FlightTicketFace extends StatelessWidget {
         : place?.onwardLine ?? '';
 
     return PassFaceSurface(
-      size: FlightPassMetrics.canvas,
-      cornerR: FlightPassMetrics.cornerR,
-      notchR: FlightPassMetrics.notchR,
-      notchFromBottom: FlightPassMetrics.notchFromBottom,
       surface: c.surface,
       edge: c.edge,
       tear: c.faint,
@@ -90,28 +87,13 @@ class FlightTicketFace extends StatelessWidget {
       showShadow: showShadow,
       children: <Widget>[
         // ── Header ──
-        PassBaselined(
-          baseline: FlightPassMetrics.nameBaseline,
-          left: inset,
-          width: width,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: <Widget>[
-              Expanded(
-                child: _Wordmark(pass: p, style: c),
-              ),
-              const SizedBox(width: 16),
-              Text(
-                orDash(FlightFormat.day(p.departAt)),
-                maxLines: 1,
-                style: FlightPassType.date(c.ink),
-              ),
-            ],
-          ),
+        PassHeaderRow(
+          name: _Wordmark(pass: p, style: c),
+          date: orDash(FlightFormat.day(p.departAt)),
+          ink: c.ink,
         ),
         PassBaselined(
-          baseline: FlightPassMetrics.flightBaseline,
+          baseline: PassFaceMetrics.referenceBaseline,
           left: inset,
           width: width,
           child: Row(
@@ -119,7 +101,7 @@ class FlightTicketFace extends StatelessWidget {
               Text(
                 p.flightNumber,
                 maxLines: 1,
-                style: FlightPassType.small(c.muted),
+                style: PassFaceType.small(c.muted),
               ),
               if (p.bookingRef.trim().isNotEmpty) const SizedBox(width: 14),
               Expanded(
@@ -129,7 +111,7 @@ class FlightTicketFace extends StatelessWidget {
                       : 'PNR ${p.bookingRef.trim()}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: FlightPassType.small(c.muted),
+                  style: PassFaceType.small(c.muted),
                 ),
               ),
               if (place != null && place.tag.isNotEmpty) ...<Widget>[
@@ -138,7 +120,7 @@ class FlightTicketFace extends StatelessWidget {
                   place.tag,
                   key: FlightTicketFace.tripKey,
                   maxLines: 1,
-                  style: FlightPassType.small(
+                  style: PassFaceType.small(
                     c.ink,
                   ).copyWith(fontWeight: FontWeight.w600),
                 ),
@@ -155,8 +137,7 @@ class FlightTicketFace extends StatelessWidget {
           child: PassEnds.text(
             p.origin.displayCity,
             p.destination.displayCity,
-            style: FlightPassType.small(c.muted),
-            gap: FlightPassMetrics.columnGap,
+            style: PassFaceType.small(c.muted),
           ),
         ),
         Positioned(
@@ -235,71 +216,42 @@ class FlightTicketFace extends StatelessWidget {
           ),
         ),
         if (dayOffset > 0)
-          PassBaselined(
+          PassDayMarker(
+            dayOffset,
             baseline: FlightPassMetrics.dayMarkerBaseline,
-            left:
-                FlightPassMetrics.contentRight + FlightPassMetrics.dayMarkerGap,
-            child: Text(
-              '+$dayOffset',
-              maxLines: 1,
-              softWrap: false,
-              style: FlightPassType.dayMarker(c.muted),
-            ),
+            style: PassFaceType.dayMarker(c.muted),
           ),
         if (depTerminal.isNotEmpty)
-          PassBaselined(
+          PassBaselined.text(
+            'Terminal $depTerminal',
             baseline: FlightPassMetrics.terminalBaseline,
             left: inset,
             width: half,
-            child: Text(
-              'Terminal $depTerminal',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: FlightPassType.small(c.muted),
-            ),
+            style: PassFaceType.small(c.muted),
           ),
         if (arrTerminal.isNotEmpty)
-          PassBaselined(
+          PassBaselined.text(
+            'Terminal $arrTerminal',
             baseline: FlightPassMetrics.terminalBaseline,
             right: inset,
             width: half,
-            child: Text(
-              'Terminal $arrTerminal',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.right,
-              style: FlightPassType.small(c.muted),
-            ),
+            align: TextAlign.right,
+            style: PassFaceType.small(c.muted),
           ),
 
         // ── Status ──
-        PassBaselined(
-          baseline: detail.isEmpty
-              ? (FlightPassMetrics.leadBaseline +
-                        FlightPassMetrics.detailBaseline) /
-                    2
-              : FlightPassMetrics.leadBaseline,
-          left: inset,
-          width: width,
-          child: PassStatusLine(
-            lead: status.lead,
-            emphasis: status.emphasis,
-            leadStyle: FlightPassType.lead(c.muted),
-            emphasisStyle: FlightPassType.lead(c.ink),
-          ),
+        ...passStatusBlock(
+          lead: status.lead,
+          emphasis: status.emphasis,
+          muted: c.muted,
+          emphasisColor: c.ink,
+          detail: <TextSpan>[
+            if (detail.isNotEmpty)
+              TextSpan(text: detail, style: PassFaceType.detail(c.muted)),
+          ],
+          leadBaseline: FlightPassMetrics.leadBaseline,
+          detailBaseline: FlightPassMetrics.detailBaseline,
         ),
-        if (detail.isNotEmpty)
-          PassBaselined(
-            baseline: FlightPassMetrics.detailBaseline,
-            left: inset,
-            width: width,
-            child: Text(
-              detail,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: FlightPassType.detail(c.muted),
-            ),
-          ),
 
         // ── Stub ──
         if (p.resolvedGate.trim().isEmpty)
@@ -310,10 +262,11 @@ class FlightTicketFace extends StatelessWidget {
             style: c,
           )
         else ...<Widget>[
-          PassBaselined(
-            baseline: FlightPassMetrics.stubLabelBaseline,
+          PassBaselined.text(
+            'Gate',
+            baseline: PassFaceMetrics.stubLabelBaseline,
             left: inset,
-            child: Text('Gate', style: FlightPassType.label(c.muted)),
+            style: PassFaceType.label(c.muted),
           ),
           Positioned(
             left: inset,
@@ -341,24 +294,18 @@ class FlightTicketFace extends StatelessWidget {
           right: inset,
           style: c,
         ),
-        PassBaselined(
+        PassBaselined.text(
+          p.passengers.length > 1 ? 'Passengers' : 'Passenger',
           baseline: FlightPassMetrics.passengerLabelBaseline,
           left: inset,
-          child: Text(
-            p.passengers.length > 1 ? 'Passengers' : 'Passenger',
-            style: FlightPassType.label(c.muted),
-          ),
+          style: PassFaceType.label(c.muted),
         ),
-        PassBaselined(
+        PassBaselined.text(
+          passengerSummary(p.passengers.map((FlightPassenger x) => x.name)),
           baseline: FlightPassMetrics.passengerBaseline,
           left: inset,
-          width: FlightPassMetrics.passengerWidth,
-          child: Text(
-            passengerSummary(p.passengers.map((FlightPassenger x) => x.name)),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: FlightPassType.value(c.ink),
-          ),
+          width: width,
+          style: PassFaceType.value(c.ink),
         ),
       ],
     );
@@ -374,16 +321,14 @@ class FlightTicketFace extends StatelessWidget {
     TextAlign? align,
   }) {
     return <Widget>[
-      PassBaselined(
-        baseline: FlightPassMetrics.stubLabelBaseline,
+      PassBaselined.text(
+        label,
+        baseline: PassFaceMetrics.stubLabelBaseline,
         left: left,
         right: right,
         width: width,
-        child: Text(
-          label,
-          textAlign: align,
-          style: FlightPassType.label(style.muted),
-        ),
+        align: align,
+        style: PassFaceType.label(style.muted),
       ),
       PassBaselined(
         baseline: FlightPassMetrics.stubValueBaseline,
@@ -507,7 +452,7 @@ class _Wordmark extends StatelessWidget {
         orDash(name),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: FlightPassType.name(style.ink),
+        style: PassFaceType.name(style.ink),
       ),
     );
   }
