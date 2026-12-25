@@ -1,4 +1,8 @@
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -19,16 +23,18 @@ class DocketApp extends ConsumerStatefulWidget {
 
 class _DocketAppState extends ConsumerState<DocketApp>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-  /// Long enough that the mid-transition brightness flip is soft, not a flash.
-  static const Duration _kThemeAnimDuration = Duration(milliseconds: 620);
+  /// Smooth cross-fade dissolve from the previous theme frame to the next.
+  static const Duration _kThemeAnimDuration = Duration(milliseconds: 360);
 
   late final AnimationController _anim;
-  late final CurvedAnimation _curve;
+  late final CurvedAnimation _curved;
+  late final Animation<double> _fadeOut;
 
-  late ThemeData _fromTheme;
-  late ThemeData _toTheme;
   late Brightness _targetBrightness;
-  final _navigatorKey = GlobalKey<NavigatorState>();
+  late ThemeData _activeTheme;
+  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+  final GlobalKey _snapshotKey = GlobalKey();
+  final ValueNotifier<ui.Image?> _snapshot = ValueNotifier<ui.Image?>(null);
 
   @override
   void initState() {
@@ -38,26 +44,41 @@ class _DocketAppState extends ConsumerState<DocketApp>
     // main has already loaded the saved mode. Start at that endpoint instead
     // of playing a device-theme → saved-theme transition during launch.
     _targetBrightness = _brightnessForMode(ref.read(resolvedThemeModeProvider));
-    _fromTheme = _themeFor(_targetBrightness);
-    _toTheme = _fromTheme;
+    _activeTheme = _themeFor(_targetBrightness);
 
-    _anim = AnimationController(vsync: this, duration: _kThemeAnimDuration);
-    _curve = CurvedAnimation(
+    _anim = AnimationController(vsync: this, duration: _kThemeAnimDuration)
+      ..addStatusListener(_handleAnimStatus);
+    _curved = CurvedAnimation(
       parent: _anim,
-      // Emphasized ease softens the middle (where ThemeData brightness flips).
       curve: Curves.easeInOutCubicEmphasized,
-      reverseCurve: Curves.easeInOutCubicEmphasized,
     );
-    // Settled at end so the first frame is not mid-animation.
+    _fadeOut = ReverseAnimation(_curved);
     _anim.value = 1.0;
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _curve.dispose();
+    _anim.removeStatusListener(_handleAnimStatus);
+    _curved.dispose();
     _anim.dispose();
+    _clearSnapshot();
+    _snapshot.dispose();
     super.dispose();
+  }
+
+  void _handleAnimStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed ||
+        status == AnimationStatus.dismissed) {
+      _clearSnapshot();
+    }
+  }
+
+  void _clearSnapshot() {
+    final ui.Image? old = _snapshot.value;
+    if (old == null) return;
+    _snapshot.value = null;
+    old.dispose();
   }
 
   ThemeData _themeFor(Brightness brightness) =>
@@ -72,15 +93,52 @@ class _DocketAppState extends ConsumerState<DocketApp>
     };
   }
 
+  ui.Image? _captureCurrentFrame() {
+    if (WidgetsBinding
+        .instance
+        .platformDispatcher
+        .accessibilityFeatures
+        .disableAnimations) {
+      return null;
+    }
+    final BuildContext? boundaryCtx = _snapshotKey.currentContext;
+    if (boundaryCtx == null) return null;
+    final RenderObject? ro = boundaryCtx.findRenderObject();
+    if (ro is! RenderRepaintBoundary || !ro.hasSize || ro.debugNeedsPaint) {
+      return null;
+    }
+    try {
+      final double dpr = math.min(
+        View.of(boundaryCtx).devicePixelRatio,
+        2.0,
+      );
+      return ro.toImageSync(pixelRatio: dpr);
+    } catch (_) {
+      return null;
+    }
+  }
+
   void _animateToBrightness(Brightness next) {
     if (next == _targetBrightness) return;
 
-    // Resume from whatever is currently on screen (supports mid-switch interrupt).
-    final ThemeData visual = ThemeData.lerp(_fromTheme, _toTheme, _curve.value);
-    _fromTheme = visual;
-    _toTheme = _themeFor(next);
-    _targetBrightness = next;
-    _anim.forward(from: 0);
+    // Capture the exact rendered frame of the outgoing theme once, switch
+    // ThemeData once underneath, and dissolve the frozen GPU texture out with
+    // zero per-frame ThemeData.lerp walks and zero full-tree rebuilds.
+    final ui.Image? captured = _captureCurrentFrame();
+    final ui.Image? previous = _snapshot.value;
+    _snapshot.value = captured;
+    previous?.dispose();
+
+    setState(() {
+      _targetBrightness = next;
+      _activeTheme = _themeFor(next);
+    });
+
+    if (captured != null) {
+      _anim.forward(from: 0);
+    } else {
+      _anim.value = 1.0;
+    }
   }
 
   void _syncToMode(ThemeMode mode) {
@@ -105,7 +163,7 @@ class _DocketAppState extends ConsumerState<DocketApp>
   Widget build(BuildContext context) {
     final ThemeMode mode = ref.watch(resolvedThemeModeProvider);
 
-    // Drive animation when the user changes Light / Dark / Device / Schedule.
+    // Drive transition when the user changes Light / Dark / Device / Schedule.
     ref.listen<ThemeMode>(resolvedThemeModeProvider, (
       ThemeMode? prev,
       ThemeMode next,
@@ -121,75 +179,58 @@ class _DocketAppState extends ConsumerState<DocketApp>
       });
     }
 
-    return AnimatedBuilder(
-      animation: _curve,
-      builder: (BuildContext context, Widget? _) {
-        final double t = _curve.value;
-        // Settle on the endpoints instead of lerping to them. ThemeData.lerp
-        // walks every text style and component sub-theme, and its
-        // `identical(a, b)` short-circuit stops helping after the first
-        // transition — _fromTheme becomes a lerped copy, so the two are never
-        // identical again and every rebuild pays the full walk for a result
-        // equal to what we already hold. Returning the endpoint object also
-        // keeps `theme` identical across rebuilds, so Theme's
-        // updateShouldNotify hits identity rather than a field-by-field
-        // ThemeData ==.
-        final ThemeData theme = t >= 1.0
-            ? _toTheme
-            : t <= 0.0
-            ? _fromTheme
-            : ThemeData.lerp(_fromTheme, _toTheme, t);
-
-        // Soft veil that peaks at mid-transition to hide the brightness snap.
-        final double veil = (t < 0.5 ? t : 1.0 - t) * 2.0; // 0 → 1 → 0
-        final Color veilColor =
-            Color.lerp(
-              _fromTheme.scaffoldBackgroundColor,
-              _toTheme.scaffoldBackgroundColor,
-              0.5,
-            ) ??
-            Colors.black;
-        final double veilOpacity = veil * 0.22;
-
-        return AnnotatedRegion<SystemUiOverlayStyle>(
-          value: _overlayFor(theme),
-          child: MaterialApp(
-            navigatorKey: _navigatorKey,
-            debugShowCheckedModeBanner: false,
-            title: 'Docket',
-            // Single driven theme — avoids MaterialApp's binary themeMode snap.
-            theme: theme,
-            darkTheme: theme,
-            themeMode: ThemeMode.light,
-            themeAnimationDuration: Duration.zero,
-            builder: (BuildContext context, Widget? child) {
-              return Stack(
-                fit: StackFit.expand,
-                children: <Widget>[
-                  if (child != null)
-                    NotificationRuntime(
-                      navigatorKey: _navigatorKey,
-                      walletReady: widget.hasSeenOnboarding,
-                      child: IdIncomingImports(
-                        navigatorKey: _navigatorKey,
-                        child: child,
-                      ),
-                    ),
-                  if (veilOpacity > 0.004)
-                    IgnorePointer(
-                      child: ColoredBox(
-                        color: veilColor.withValues(alpha: veilOpacity),
-                      ),
-                    ),
-                ],
-              );
-            },
-            home: widget.hasSeenOnboarding
-                ? const DashboardScreen()
-                : const OnboardingScreen(),
+    return Stack(
+      textDirection: TextDirection.ltr,
+      fit: StackFit.expand,
+      children: <Widget>[
+        RepaintBoundary(
+          key: _snapshotKey,
+          child: AnnotatedRegion<SystemUiOverlayStyle>(
+            value: _overlayFor(_activeTheme),
+            child: MaterialApp(
+              navigatorKey: _navigatorKey,
+              debugShowCheckedModeBanner: false,
+              title: 'Docket',
+              // Single static endpoint theme — avoids MaterialApp's binary snap
+              // while letting the GPU snapshot dissolve cleanly overhead.
+              theme: _activeTheme,
+              darkTheme: _activeTheme,
+              themeMode: ThemeMode.light,
+              themeAnimationDuration: Duration.zero,
+              builder: (BuildContext context, Widget? child) {
+                if (child == null) return const SizedBox.shrink();
+                return NotificationRuntime(
+                  navigatorKey: _navigatorKey,
+                  walletReady: widget.hasSeenOnboarding,
+                  child: IdIncomingImports(
+                    navigatorKey: _navigatorKey,
+                    child: child,
+                  ),
+                );
+              },
+              home: widget.hasSeenOnboarding
+                  ? const DashboardScreen()
+                  : const OnboardingScreen(),
+            ),
           ),
-        );
-      },
+        ),
+        ValueListenableBuilder<ui.Image?>(
+          valueListenable: _snapshot,
+          builder: (BuildContext context, ui.Image? image, Widget? _) {
+            if (image == null) return const SizedBox.shrink();
+            return IgnorePointer(
+              child: FadeTransition(
+                opacity: _fadeOut,
+                child: RawImage(
+                  image: image,
+                  fit: BoxFit.fill,
+                  filterQuality: FilterQuality.low,
+                ),
+              ),
+            );
+          },
+        ),
+      ],
     );
   }
 }

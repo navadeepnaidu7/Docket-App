@@ -27,7 +27,7 @@ class RollPageStack extends StatelessWidget {
     // When leaving (moving up), it moves slower and gets covered by the incoming card.
     // When entering from below, it moves upward with a nice sweep.
     final double translateY = isLeaving
-        ? -delta * MediaQuery.of(context).size.height * 0.4
+        ? -delta * MediaQuery.sizeOf(context).height * 0.4
         : delta * 40.0;
 
     final Matrix4 m = Matrix4.identity()

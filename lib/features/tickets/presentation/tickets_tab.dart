@@ -199,17 +199,12 @@ class _TicketsTabState extends ConsumerState<TicketsTab> {
                           top: 0,
                           bottom: fabClearance,
                           child: Center(
-                            child: AnimatedBuilder(
-                              animation: _pageCtrl,
-                              builder: (BuildContext context, Widget? _) {
-                                final double page = _pageCtrl.hasClients
-                                    ? (_pageCtrl.page ?? 0)
-                                    : 0;
-                                return DotIndicator(
-                                  count: filtered.length,
-                                  page: page,
-                                );
-                              },
+                            child: DotIndicator.animated(
+                              count: filtered.length,
+                              listenable: _pageCtrl,
+                              pageOf: () => _pageCtrl.hasClients
+                                  ? (_pageCtrl.page ?? 0)
+                                  : 0,
                             ),
                           ),
                         ),
@@ -315,13 +310,11 @@ class _PassDeckView extends StatelessWidget {
           ),
         ),
         if (items.length > 1)
-          AnimatedBuilder(
-            animation: controller,
-            builder: (BuildContext context, Widget? _) => DotIndicator(
-              count: items.length,
-              page: controller.position,
-              axis: Axis.horizontal,
-            ),
+          DotIndicator.animated(
+            count: items.length,
+            listenable: controller,
+            pageOf: () => controller.position,
+            axis: Axis.horizontal,
           ),
         // Keeps the dots clear of the floating add button rather than
         // overlapping it the way the vertical rail can afford to.

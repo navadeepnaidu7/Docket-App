@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
-import 'package:flutter/semantics.dart';
+import 'package:flutter/rendering.dart';
 
 import '../../../core/haptics/haptic_service.dart';
 import '../domain/card_number.dart';
@@ -125,7 +125,8 @@ class _PaymentCardStackViewState extends State<PaymentCardStackView> {
                     children: [
                       for (final card in paintOrder)
                         _StackFace(
-                          key: ValueKey('stack-face-${card.id}'),
+                          key: ValueKey('stack-face-state-${card.id}'),
+                          faceKey: ValueKey('stack-face-${card.id}'),
                           card: card,
                           width: width,
                           cardHeight: cardHeight,
@@ -172,6 +173,7 @@ class _PaymentCardStackViewState extends State<PaymentCardStackView> {
 class _StackFace extends StatefulWidget {
   const _StackFace({
     super.key,
+    required this.faceKey,
     required this.card,
     required this.width,
     required this.cardHeight,
@@ -186,6 +188,7 @@ class _StackFace extends StatefulWidget {
     required this.onReturn,
     this.onLongPress,
   });
+  final Key faceKey;
   final PaymentCard card;
   final double width;
   final double cardHeight;
@@ -338,6 +341,30 @@ class _StackFaceState extends State<_StackFace> with TickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final card = widget.card;
+    final bool disableAnimations = MediaQuery.disableAnimationsOf(context);
+    final Widget? returnHandle = widget.selected
+        ? SizedBox(
+            width: 64,
+            height: 44,
+            child: IconButton(
+              key: const Key('return-to-card-stack'),
+              tooltip: 'Return to card stack',
+              onPressed: widget.onReturn,
+              icon: Container(
+                width: 28,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Theme.of(context)
+                      .colorScheme
+                      .onSurface
+                      .withValues(alpha: .22),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+          )
+        : null;
+
     return AnimatedBuilder(
       animation: Listenable.merge([
         _top,
@@ -346,149 +373,145 @@ class _StackFaceState extends State<_StackFace> with TickerProviderStateMixin {
         _press,
         _dragX,
         _dragY,
-        // Only the selected card compensates for scrolling in its position.
-        // The rest move with the viewport and only their clip can change.
-        if (widget.selected) widget.scroll,
       ]),
       builder: (context, child) {
-        final top = _top.value + (widget.selected ? _scrollOffset : 0);
+        final top = _top.value;
         final height = _height.value.clamp(0.0, widget.cardHeight);
         final handleOpacity =
             ((height / widget.cardHeight - .6) / .4).clamp(0.0, 1.0) *
             ((48 - _top.value.abs()) / 48).clamp(0.0, 1.0);
+        final double dx = _dragX.value;
+        final double dy = _dragY.value;
+        final double angle = disableAnimations ? 0 : dx / widget.width * .025;
+        final double scale = 1 - _press.value.clamp(0, 1) * .014;
+        final bool hasTransform =
+            dx != 0 || dy != 0 || angle != 0 || scale != 1;
+
+        Widget body = Stack(
+          clipBehavior: Clip.none,
+          children: [
+            SizedBox(
+              height: height,
+              child: Semantics(
+                button: true,
+                selected: widget.selected,
+                label:
+                    '${card.displayBank}, ${card.network?.label ?? 'card'}, '
+                    '${card.kind == CardKind.unset ? '' : '${card.kind.name}, '}'
+                    'ending in ${card.lastFour}',
+                hint: widget.selected
+                    ? 'Open card details'
+                    : 'Bring card forward',
+                onTap: widget.onTap,
+                onLongPress: widget.onLongPress,
+                customSemanticsActions: widget.selected
+                    ? {
+                        const CustomSemanticsAction(
+                          label: 'Next card',
+                        ): () =>
+                            widget.onSwitch(1),
+                        const CustomSemanticsAction(
+                          label: 'Previous card',
+                        ): () =>
+                            widget.onSwitch(-1),
+                        const CustomSemanticsAction(
+                          label: 'Return to card stack',
+                        ): widget.onReturn,
+                      }
+                    : null,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  excludeFromSemantics: true,
+                  onTapDown: (_) => _move(_press, 1),
+                  onTapUp: (_) => _move(_press, 0),
+                  onTapCancel: () => _move(_press, 0),
+                  onTap: widget.onTap,
+                  onLongPress: widget.onLongPress,
+                  onHorizontalDragStart: widget.selected
+                      ? _horizontalStart
+                      : null,
+                  onHorizontalDragUpdate: widget.selected
+                      ? _horizontalUpdate
+                      : null,
+                  onHorizontalDragEnd: widget.selected
+                      ? _horizontalEnd
+                      : null,
+                  onHorizontalDragCancel: widget.selected
+                      ? () => _cancelDrag(_dragX)
+                      : null,
+                  onVerticalDragStart: widget.selected ? _verticalStart : null,
+                  onVerticalDragUpdate: widget.selected
+                      ? _verticalUpdate
+                      : null,
+                  onVerticalDragEnd: widget.selected ? _verticalEnd : null,
+                  onVerticalDragCancel: widget.selected
+                      ? () => _cancelDrag(_dragY)
+                      : null,
+                  child: ClipRect(
+                    child: OverflowBox(
+                      alignment: Alignment.topCenter,
+                      minHeight: widget.cardHeight,
+                      maxHeight: widget.cardHeight,
+                      child: child,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            if (widget.selected && returnHandle != null)
+              Positioned(
+                top: height + 2,
+                left: (widget.width - 64) / 2,
+                child: handleOpacity >= 0.999
+                    ? returnHandle
+                    : Opacity(
+                        opacity: handleOpacity,
+                        child: IgnorePointer(
+                          ignoring: handleOpacity < .5,
+                          child: ExcludeSemantics(
+                            excluding: handleOpacity < .5,
+                            child: returnHandle,
+                          ),
+                        ),
+                      ),
+              ),
+          ],
+        );
+
+        if (hasTransform) {
+          final Matrix4 m = Matrix4.identity()
+            ..translateByDouble(dx, dy, 0.0, 1.0)
+            ..rotateZ(angle)
+            ..scaleByDouble(scale, scale, 1.0, 1.0);
+          body = Transform(
+            transform: m,
+            alignment: Alignment.center,
+            child: body,
+          );
+        }
+
+        if (widget.selected) {
+          body = _ScrollPinLayer(
+            scroll: widget.scroll,
+            child: KeyedSubtree(key: widget.faceKey, child: body),
+          );
+        } else {
+          body = KeyedSubtree(
+            key: widget.faceKey,
+            child: ClipRect(
+              clipper: _DeckClip(_clipTop.value - top, widget.scroll),
+              clipBehavior: Clip.hardEdge,
+              child: body,
+            ),
+          );
+        }
+
         return Positioned(
           top: top,
           left: 0,
           right: 0,
           height: height + (widget.selected ? 48 : 0),
-          child: ClipRect(
-            clipper: widget.selected
-                ? null
-                : _DeckClip(_clipTop.value - top, widget.scroll),
-            clipBehavior: widget.selected ? Clip.none : Clip.hardEdge,
-            child: Transform.translate(
-              offset: Offset(_dragX.value, _dragY.value),
-              child: Transform.rotate(
-                angle: MediaQuery.disableAnimationsOf(context)
-                    ? 0
-                    : _dragX.value / widget.width * .025,
-                child: Transform.scale(
-                  scale: 1 - _press.value.clamp(0, 1) * .014,
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      SizedBox(
-                        height: height,
-                        child: Semantics(
-                          button: true,
-                          selected: widget.selected,
-                          label:
-                              '${card.displayBank}, ${card.network?.label ?? 'card'}, '
-                              '${card.kind == CardKind.unset ? '' : '${card.kind.name}, '}'
-                              'ending in ${card.lastFour}',
-                          hint: widget.selected
-                              ? 'Open card details'
-                              : 'Bring card forward',
-                          onTap: widget.onTap,
-                          onLongPress: widget.onLongPress,
-                          customSemanticsActions: widget.selected
-                              ? {
-                                  const CustomSemanticsAction(
-                                    label: 'Next card',
-                                  ): () =>
-                                      widget.onSwitch(1),
-                                  const CustomSemanticsAction(
-                                    label: 'Previous card',
-                                  ): () =>
-                                      widget.onSwitch(-1),
-                                  const CustomSemanticsAction(
-                                    label: 'Return to card stack',
-                                  ): widget.onReturn,
-                                }
-                              : null,
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            excludeFromSemantics: true,
-                            onTapDown: (_) => _move(_press, 1),
-                            onTapUp: (_) => _move(_press, 0),
-                            onTapCancel: () => _move(_press, 0),
-                            onTap: widget.onTap,
-                            onLongPress: widget.onLongPress,
-                            onHorizontalDragStart: widget.selected
-                                ? _horizontalStart
-                                : null,
-                            onHorizontalDragUpdate: widget.selected
-                                ? _horizontalUpdate
-                                : null,
-                            onHorizontalDragEnd: widget.selected
-                                ? _horizontalEnd
-                                : null,
-                            onHorizontalDragCancel: widget.selected
-                                ? () => _cancelDrag(_dragX)
-                                : null,
-                            onVerticalDragStart: widget.selected
-                                ? _verticalStart
-                                : null,
-                            onVerticalDragUpdate: widget.selected
-                                ? _verticalUpdate
-                                : null,
-                            onVerticalDragEnd: widget.selected
-                                ? _verticalEnd
-                                : null,
-                            onVerticalDragCancel: widget.selected
-                                ? () => _cancelDrag(_dragY)
-                                : null,
-                            child: ClipRect(
-                              child: OverflowBox(
-                                alignment: Alignment.topCenter,
-                                minHeight: widget.cardHeight,
-                                maxHeight: widget.cardHeight,
-                                child: child,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      if (widget.selected)
-                        Positioned(
-                          top: height + 2,
-                          left: (widget.width - 64) / 2,
-                          child: Opacity(
-                            opacity: handleOpacity,
-                            child: IgnorePointer(
-                              ignoring: handleOpacity < .5,
-                              child: ExcludeSemantics(
-                                excluding: handleOpacity < .5,
-                                child: SizedBox(
-                                  width: 64,
-                                  height: 44,
-                                  child: IconButton(
-                                    key: const Key('return-to-card-stack'),
-                                    tooltip: 'Return to card stack',
-                                    onPressed: widget.onReturn,
-                                    icon: Container(
-                                      width: 28,
-                                      height: 4,
-                                      decoration: BoxDecoration(
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .onSurface
-                                            .withValues(alpha: .22),
-                                        borderRadius: BorderRadius.circular(2),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
+          child: body,
         );
       },
       child: ExcludeSemantics(
@@ -501,6 +524,102 @@ class _StackFaceState extends State<_StackFace> with TickerProviderStateMixin {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Pins the selected card vertically against scroll offset via a paint-only
+/// [TransformLayer], eliminating per-scroll-frame widget rebuilds while
+/// preserving exact hit-testing and global coordinates.
+class _ScrollPinLayer extends SingleChildRenderObjectWidget {
+  const _ScrollPinLayer({required this.scroll, required super.child});
+
+  final ScrollController scroll;
+
+  @override
+  _RenderScrollPin createRenderObject(BuildContext context) =>
+      _RenderScrollPin(scroll: scroll);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    covariant _RenderScrollPin renderObject,
+  ) {
+    renderObject.scroll = scroll;
+  }
+}
+
+class _RenderScrollPin extends RenderProxyBox {
+  _RenderScrollPin({required ScrollController scroll}) : _scroll = scroll;
+
+  ScrollController _scroll;
+  final LayerHandle<TransformLayer> _transformLayer =
+      LayerHandle<TransformLayer>();
+
+  set scroll(ScrollController value) {
+    if (identical(_scroll, value)) return;
+    if (attached) _scroll.removeListener(markNeedsPaint);
+    _scroll = value;
+    if (attached) _scroll.addListener(markNeedsPaint);
+    markNeedsPaint();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _scroll.addListener(markNeedsPaint);
+  }
+
+  @override
+  void detach() {
+    _scroll.removeListener(markNeedsPaint);
+    super.detach();
+  }
+
+  @override
+  void dispose() {
+    _transformLayer.layer = null;
+    super.dispose();
+  }
+
+  double get _offsetY => _scroll.hasClients ? _scroll.offset : 0.0;
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    final double dy = _offsetY;
+    if (dy == 0.0) return super.hitTest(result, position: position);
+    return result.addWithPaintOffset(
+      offset: Offset(0, dy),
+      position: position,
+      hitTest: (BoxHitTestResult result, Offset transformed) =>
+          super.hitTest(result, position: transformed),
+    );
+  }
+
+  @override
+  void applyPaintTransform(RenderObject child, Matrix4 transform) {
+    final double dy = _offsetY;
+    if (dy != 0.0) {
+      transform.translateByDouble(0.0, dy, 0.0, 1.0);
+    }
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (child == null) return;
+    final double dy = _offsetY;
+    if (dy == 0.0) {
+      _transformLayer.layer = null;
+      super.paint(context, offset);
+      return;
+    }
+    final Matrix4 m = Matrix4.translationValues(0.0, dy, 0.0);
+    _transformLayer.layer = context.pushTransform(
+      needsCompositing,
+      offset,
+      m,
+      super.paint,
+      oldLayer: _transformLayer.layer,
     );
   }
 }

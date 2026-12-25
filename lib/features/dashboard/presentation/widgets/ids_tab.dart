@@ -409,15 +409,11 @@ class _IdsTabState extends ConsumerState<IdsTab> {
                       top: 0,
                       bottom: fabClearance,
                       child: Center(
-                        child: AnimatedBuilder(
-                          animation: _pageCtrl,
-                          builder: (context, _) {
-                            final double page = _pageCtrl.page ?? 0;
-                            return DotIndicator(
-                              count: items.length,
-                              page: page,
-                            );
-                          },
+                        child: DotIndicator.animated(
+                          count: items.length,
+                          listenable: _pageCtrl,
+                          pageOf: () =>
+                              _pageCtrl.hasClients ? (_pageCtrl.page ?? 0) : 0,
                         ),
                       ),
                     ),

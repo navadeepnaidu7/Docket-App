@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -481,7 +482,7 @@ class ArchivePassDeckState extends State<ArchivePassDeck>
   }
 }
 
-class _CardViewport extends StatelessWidget {
+class _CardViewport extends StatefulWidget {
   const _CardViewport({
     required this.categoryLabel,
     required this.items,
@@ -503,62 +504,127 @@ class _CardViewport extends StatelessWidget {
   final ValueChanged<int> onLongPress;
 
   @override
-  Widget build(BuildContext context) {
-    if (items.isEmpty) return const SizedBox.shrink();
-    // Reuse faces while scrubbing without allocating one per archived pass.
-    final faces = <int, Widget>{};
-    Widget face(int index) => faces.putIfAbsent(index, () {
-      final item = items[index];
-      return RepaintBoundary(
-        child: SizedBox(
-          key: ArchivePassDeck.cardKey(item.id),
-          width: cardWidth,
-          height: cardHeight,
-          child: _ArchiveCardFace(item: item),
-        ),
-      );
+  State<_CardViewport> createState() => _CardViewportState();
+}
+
+class _CardViewportState extends State<_CardViewport> {
+  final Map<int, Widget> _faces = <int, Widget>{};
+  late List<int> _visible;
+  late int _focused;
+
+  @override
+  void initState() {
+    super.initState();
+    _computeLayoutState();
+    widget.position.addListener(_onPositionChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant _CardViewport oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.position, widget.position)) {
+      oldWidget.position.removeListener(_onPositionChanged);
+      widget.position.addListener(_onPositionChanged);
+    }
+    if (!identical(oldWidget.items, widget.items) ||
+        oldWidget.cardWidth != widget.cardWidth ||
+        oldWidget.cardHeight != widget.cardHeight) {
+      _faces.clear();
+    }
+    _computeLayoutState();
+  }
+
+  @override
+  void dispose() {
+    widget.position.removeListener(_onPositionChanged);
+    super.dispose();
+  }
+
+  void _computeLayoutState() {
+    if (widget.items.isEmpty) {
+      _visible = const <int>[];
+      _focused = 0;
+      return;
+    }
+    final double value = widget.position.value;
+    _focused = value.round().clamp(0, widget.items.length - 1);
+    final int first = math.max(0, (value - 3.4).ceil());
+    final int last = math.min(widget.items.length - 1, (value + 3.4).floor());
+    _faces.removeWhere((int i, _) => i < first || i > last);
+    _visible = <int>[for (int i = first; i <= last; i++) i]
+      ..sort((int a, int b) {
+        final int byDistance = (b - value).abs().compareTo((a - value).abs());
+        return byDistance != 0 ? byDistance : a.compareTo(b);
+      });
+  }
+
+  void _onPositionChanged() {
+    if (widget.items.isEmpty) return;
+    final double value = widget.position.value;
+    final int nextFocused = value.round().clamp(0, widget.items.length - 1);
+    final int first = math.max(0, (value - 3.4).ceil());
+    final int last = math.min(widget.items.length - 1, (value + 3.4).floor());
+    final List<int> nextVisible = <int>[for (int i = first; i <= last; i++) i]
+      ..sort((int a, int b) {
+        final int byDistance = (b - value).abs().compareTo((a - value).abs());
+        return byDistance != 0 ? byDistance : a.compareTo(b);
+      });
+    if (nextFocused == _focused && _sameIntList(nextVisible, _visible)) return;
+    _faces.removeWhere((int i, _) => i < first || i > last);
+    setState(() {
+      _focused = nextFocused;
+      _visible = nextVisible;
     });
+  }
+
+  static bool _sameIntList(List<int> a, List<int> b) {
+    if (a.length != b.length) return false;
+    for (int i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  Widget _face(int index) => _faces.putIfAbsent(index, () {
+    final WalletPassItem item = widget.items[index];
+    return RepaintBoundary(
+      child: SizedBox(
+        key: ArchivePassDeck.cardKey(item.id),
+        width: widget.cardWidth,
+        height: widget.cardHeight,
+        child: _ArchiveCardFace(item: item),
+      ),
+    );
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.items.isEmpty) return const SizedBox.shrink();
 
     return Semantics(
       container: true,
       label:
-          '$categoryLabel archive, ${items.length} ${items.length == 1 ? 'pass' : 'passes'}',
+          '${widget.categoryLabel} archive, ${widget.items.length} ${widget.items.length == 1 ? 'pass' : 'passes'}',
       child: ClipRect(
-        child: AnimatedBuilder(
-          animation: position,
-          builder: (BuildContext context, Widget? child) {
-            final double value = position.value;
-            final int focused = value.round().clamp(0, items.length - 1);
-            final first = math.max(0, (value - 3.4).ceil());
-            final last = math.min(items.length - 1, (value + 3.4).floor());
-            faces.removeWhere((i, _) => i < first || i > last);
-            final List<int> visible =
-                <int>[for (int i = first; i <= last; i++) i]
-                  ..sort((int a, int b) {
-                    final int byDistance = (b - value).abs().compareTo(
-                      (a - value).abs(),
-                    );
-                    return byDistance != 0 ? byDistance : a.compareTo(b);
-                  });
-
-            return Stack(
-              alignment: Alignment.center,
-              clipBehavior: Clip.none,
-              children: <Widget>[
-                for (final int index in visible)
-                  _PositionedArchiveCard(
-                    key: ValueKey<String>('archive-layer-${items[index].id}'),
-                    item: items[index],
-                    signedDistance: index - value,
-                    cardStep: cardStep,
-                    interactive: index == focused,
-                    onTap: () => onTap(index),
-                    onLongPress: () => onLongPress(index),
-                    child: face(index),
-                  ),
-              ],
-            );
-          },
+        child: Stack(
+          alignment: Alignment.center,
+          clipBehavior: Clip.none,
+          children: <Widget>[
+            for (final int index in _visible)
+              _PositionedArchiveCard(
+                key: ValueKey<String>(
+                  'archive-layer-${widget.items[index].id}',
+                ),
+                item: widget.items[index],
+                index: index,
+                position: widget.position,
+                cardStep: widget.cardStep,
+                interactive: index == _focused,
+                onTap: () => widget.onTap(index),
+                onLongPress: () => widget.onLongPress(index),
+                child: _face(index),
+              ),
+          ],
         ),
       ),
     );
@@ -569,7 +635,8 @@ class _PositionedArchiveCard extends StatelessWidget {
   const _PositionedArchiveCard({
     super.key,
     required this.item,
-    required this.signedDistance,
+    required this.index,
+    required this.position,
     required this.cardStep,
     required this.interactive,
     required this.onTap,
@@ -578,7 +645,8 @@ class _PositionedArchiveCard extends StatelessWidget {
   });
 
   final WalletPassItem item;
-  final double signedDistance;
+  final int index;
+  final Animation<double> position;
   final double cardStep;
   final bool interactive;
   final VoidCallback onTap;
@@ -587,53 +655,215 @@ class _PositionedArchiveCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final double distance = signedDistance.abs();
-    final double near = _smoothstep(distance.clamp(0, 1));
-    final double far = (distance - 1).clamp(0, 1.35) / 1.35;
-    final double scale = 1 - 0.10 * near - 0.07 * far;
-    final double opacity = (1 - 0.44 * near - 0.38 * far).clamp(0.14, 1);
-    final double dim = (0.30 * near + 0.16 * far).clamp(0, 0.46);
-
-    return Transform.translate(
-      offset: Offset(signedDistance * cardStep, 0),
-      child: Transform.scale(
-        scale: scale,
-        child: Opacity(
-          opacity: opacity,
-          child: Semantics(
-            button: interactive,
-            hidden: !interactive,
-            label: interactive
-                ? '${HistoryPassPresentation.title(item)}, '
-                      '${HistoryPassPresentation.activityDateLabel(item) ?? 'date unavailable'}'
-                : null,
-            // Every card the viewport shows takes a tap: a neighbour sitting
-            // half in view that quietly ignores one reads as a dead app.
-            // Removal stays on the focused card alone, because a long press on
-            // a half-covered neighbour is far more likely a mis-grab than an
-            // intent to delete.
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: onTap,
-              onLongPress: interactive ? onLongPress : null,
-              // Dim only the card's painted pixels. A rectangle over the slot
-              // shaded the empty space above and below shorter faces.
-              // Always present so a focus change never remounts the face.
-              child: ColorFiltered(
-                colorFilter: ColorFilter.mode(
-                  Colors.black.withValues(alpha: dim),
-                  BlendMode.srcATop,
-                ),
-                child: child,
-              ),
-            ),
-          ),
+    return _ArchiveCardLayer(
+      index: index,
+      position: position,
+      cardStep: cardStep,
+      child: Semantics(
+        button: interactive,
+        hidden: !interactive,
+        label: interactive
+            ? '${HistoryPassPresentation.title(item)}, '
+                  '${HistoryPassPresentation.activityDateLabel(item) ?? 'date unavailable'}'
+            : null,
+        // Every card the viewport shows takes a tap: a neighbour sitting
+        // half in view that quietly ignores one reads as a dead app.
+        // Removal stays on the focused card alone, because a long press on
+        // a half-covered neighbour is far more likely a mis-grab than an
+        // intent to delete.
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          onLongPress: interactive ? onLongPress : null,
+          child: child,
         ),
       ),
     );
   }
+}
+
+/// Paint-only transform + combined dim/opacity layer for each archive card.
+///
+/// Combines black `srcATop` dimming (`RGB * (1 - dim)`) and opacity (`A * op`)
+/// into a single [ColorFilter.matrix] layer (halving GPU saveLayer count vs
+/// nested `Opacity` + `ColorFiltered`), and skips the layer completely on the
+/// focused hero card (`dim < 0.002 && opacity > 0.998`).
+class _ArchiveCardLayer extends SingleChildRenderObjectWidget {
+  const _ArchiveCardLayer({
+    required this.index,
+    required this.position,
+    required this.cardStep,
+    required super.child,
+  });
+
+  final int index;
+  final Animation<double> position;
+  final double cardStep;
+
+  @override
+  _RenderArchiveCard createRenderObject(BuildContext context) =>
+      _RenderArchiveCard(index: index, position: position, cardStep: cardStep);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    covariant _RenderArchiveCard renderObject,
+  ) {
+    renderObject
+      ..index = index
+      ..position = position
+      ..cardStep = cardStep;
+  }
+}
+
+class _RenderArchiveCard extends RenderProxyBox {
+  _RenderArchiveCard({
+    required int index,
+    required Animation<double> position,
+    required double cardStep,
+  }) : _index = index,
+       _position = position,
+       _cardStep = cardStep;
+
+  int _index;
+  Animation<double> _position;
+  double _cardStep;
+
+  final LayerHandle<TransformLayer> _transformLayer =
+      LayerHandle<TransformLayer>();
+  final LayerHandle<ColorFilterLayer> _colorFilterLayer =
+      LayerHandle<ColorFilterLayer>();
+
+  set index(int value) {
+    if (_index == value) return;
+    _index = value;
+    markNeedsPaint();
+  }
+
+  set position(Animation<double> value) {
+    if (identical(_position, value)) return;
+    if (attached) _position.removeListener(markNeedsPaint);
+    _position = value;
+    if (attached) _position.addListener(markNeedsPaint);
+    markNeedsPaint();
+  }
+
+  set cardStep(double value) {
+    if (_cardStep == value) return;
+    _cardStep = value;
+    markNeedsPaint();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _position.addListener(markNeedsPaint);
+  }
+
+  @override
+  void detach() {
+    _position.removeListener(markNeedsPaint);
+    super.detach();
+  }
+
+  @override
+  void dispose() {
+    _transformLayer.layer = null;
+    _colorFilterLayer.layer = null;
+    super.dispose();
+  }
 
   static double _smoothstep(double value) => value * value * (3 - 2 * value);
+
+  ({double dx, double scale, double opacity, double dim}) _metrics() {
+    final double signedDistance = _index - _position.value;
+    final double distance = signedDistance.abs();
+    final double near = _smoothstep(distance.clamp(0.0, 1.0));
+    final double far = (distance - 1.0).clamp(0.0, 1.35) / 1.35;
+    return (
+      dx: signedDistance * _cardStep,
+      scale: 1.0 - 0.10 * near - 0.07 * far,
+      opacity: (1.0 - 0.44 * near - 0.38 * far).clamp(0.14, 1.0),
+      dim: (0.30 * near + 0.16 * far).clamp(0.0, 0.46),
+    );
+  }
+
+  Matrix4? _effectiveTransform(double dx, double scale) {
+    if (dx == 0.0 && scale == 1.0) return null;
+    final double cx = size.width * 0.5;
+    final double cy = size.height * 0.5;
+    return Matrix4.identity()
+      ..translateByDouble(dx + cx, cy, 0.0, 1.0)
+      ..scaleByDouble(scale, scale, 1.0, 1.0)
+      ..translateByDouble(-cx, -cy, 0.0, 1.0);
+  }
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    final m = _metrics();
+    final Matrix4? transform = _effectiveTransform(m.dx, m.scale);
+    if (transform == null) return super.hitTest(result, position: position);
+    return result.addWithPaintTransform(
+      transform: transform,
+      position: position,
+      hitTest: (BoxHitTestResult result, Offset transformed) =>
+          super.hitTest(result, position: transformed),
+    );
+  }
+
+  @override
+  void applyPaintTransform(RenderObject child, Matrix4 transform) {
+    final m = _metrics();
+    final Matrix4? effective = _effectiveTransform(m.dx, m.scale);
+    if (effective != null) transform.multiply(effective);
+  }
+
+  void _paintFiltered(
+    PaintingContext context,
+    Offset offset,
+    double dim,
+    double opacity,
+  ) {
+    if (dim < 0.002 && opacity > 0.998) {
+      _colorFilterLayer.layer = null;
+      super.paint(context, offset);
+      return;
+    }
+    final double s = 1.0 - dim;
+    final ColorFilter filter = ColorFilter.matrix(<double>[
+      s, 0, 0, 0, 0,
+      0, s, 0, 0, 0,
+      0, 0, s, 0, 0,
+      0, 0, 0, opacity, 0,
+    ]);
+    _colorFilterLayer.layer = context.pushColorFilter(
+      offset,
+      filter,
+      super.paint,
+      oldLayer: _colorFilterLayer.layer,
+    );
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (child == null) return;
+    final m = _metrics();
+    final Matrix4? transform = _effectiveTransform(m.dx, m.scale);
+    if (transform == null) {
+      _transformLayer.layer = null;
+      _paintFiltered(context, offset, m.dim, m.opacity);
+      return;
+    }
+    _transformLayer.layer = context.pushTransform(
+      needsCompositing,
+      offset,
+      transform,
+      (PaintingContext innerContext, Offset innerOffset) {
+        _paintFiltered(innerContext, innerOffset, m.dim, m.opacity);
+      },
+      oldLayer: _transformLayer.layer,
+    );
+  }
 }
 
 class _ArchiveCardFace extends StatelessWidget {
@@ -905,23 +1135,11 @@ class _DateReadout extends StatelessWidget {
                   width: badgeWidth,
                   height: badgeHeight,
                   bottom: constraints.maxHeight - y + 20,
-                  child: AnimatedBuilder(
-                    animation: position,
-                    builder: (context, child) {
-                      final x = ArchiveDialPainter.markerX(
-                        position.value,
-                        width,
-                        items.length,
-                      );
-                      final double left = (x - badgeWidth / 2).clamp(
-                        16.0,
-                        math.max(16, width - 16 - badgeWidth),
-                      );
-                      return Transform.translate(
-                        offset: Offset(left, 0),
-                        child: child,
-                      );
-                    },
+                  child: _DialBadgeSlide(
+                    position: position,
+                    width: width,
+                    badgeWidth: badgeWidth,
+                    itemCount: items.length,
                     child: DecoratedBox(
                       decoration: BoxDecoration(
                         color: AppTheme.elevated(scheme.brightness),
@@ -1008,4 +1226,133 @@ class _MonthYear {
 
   @override
   int get hashCode => Object.hash(month, year);
+}
+
+class _DialBadgeSlide extends SingleChildRenderObjectWidget {
+  const _DialBadgeSlide({
+    required this.position,
+    required this.width,
+    required this.badgeWidth,
+    required this.itemCount,
+    required super.child,
+  });
+
+  final Animation<double> position;
+  final double width;
+  final double badgeWidth;
+  final int itemCount;
+
+  @override
+  _RenderDialBadgeSlide createRenderObject(BuildContext context) =>
+      _RenderDialBadgeSlide(
+        position: position,
+        width: width,
+        badgeWidth: badgeWidth,
+        itemCount: itemCount,
+      );
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    covariant _RenderDialBadgeSlide renderObject,
+  ) {
+    renderObject
+      ..position = position
+      ..width = width
+      ..badgeWidth = badgeWidth
+      ..itemCount = itemCount;
+  }
+}
+
+class _RenderDialBadgeSlide extends RenderProxyBox {
+  _RenderDialBadgeSlide({
+    required Animation<double> position,
+    required double width,
+    required double badgeWidth,
+    required int itemCount,
+  }) : _position = position,
+       _width = width,
+       _badgeWidth = badgeWidth,
+       _itemCount = itemCount;
+
+  Animation<double> _position;
+  double _width;
+  double _badgeWidth;
+  int _itemCount;
+  final LayerHandle<TransformLayer> _transformLayer =
+      LayerHandle<TransformLayer>();
+
+  set position(Animation<double> value) {
+    if (identical(_position, value)) return;
+    if (attached) _position.removeListener(markNeedsPaint);
+    _position = value;
+    if (attached) _position.addListener(markNeedsPaint);
+    markNeedsPaint();
+  }
+
+  set width(double value) {
+    if (_width == value) return;
+    _width = value;
+    markNeedsPaint();
+  }
+
+  set badgeWidth(double value) {
+    if (_badgeWidth == value) return;
+    _badgeWidth = value;
+    markNeedsPaint();
+  }
+
+  set itemCount(int value) {
+    if (_itemCount == value) return;
+    _itemCount = value;
+    markNeedsPaint();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _position.addListener(markNeedsPaint);
+  }
+
+  @override
+  void detach() {
+    _position.removeListener(markNeedsPaint);
+    super.detach();
+  }
+
+  @override
+  void dispose() {
+    _transformLayer.layer = null;
+    super.dispose();
+  }
+
+  double get _left {
+    final double x = ArchiveDialPainter.markerX(
+      _position.value,
+      _width,
+      _itemCount,
+    );
+    return (x - _badgeWidth / 2).clamp(
+      16.0,
+      math.max(16.0, _width - 16.0 - _badgeWidth),
+    );
+  }
+
+  @override
+  void applyPaintTransform(RenderObject child, Matrix4 transform) {
+    transform.translateByDouble(_left, 0.0, 0.0, 1.0);
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (child == null) return;
+    final Matrix4 m = Matrix4.translationValues(_left, 0.0, 0.0);
+    _transformLayer.layer = context.pushTransform(
+      needsCompositing,
+      offset,
+      m,
+      super.paint,
+      oldLayer: _transformLayer.layer,
+    );
+  }
 }

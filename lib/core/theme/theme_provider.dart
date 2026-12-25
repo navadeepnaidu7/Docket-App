@@ -65,6 +65,23 @@ class ThemeSettings {
       lightEndMinutes: lightEndMinutes ?? this.lightEndMinutes,
     );
   }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ThemeSettings &&
+          other.preference == preference &&
+          other.scheduleKind == scheduleKind &&
+          other.lightStartMinutes == lightStartMinutes &&
+          other.lightEndMinutes == lightEndMinutes;
+
+  @override
+  int get hashCode => Object.hash(
+        preference,
+        scheduleKind,
+        lightStartMinutes,
+        lightEndMinutes,
+      );
 }
 
 @immutable
@@ -86,6 +103,16 @@ class ThemeControllerState {
       resolvedMode: resolvedMode ?? this.resolvedMode,
     );
   }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ThemeControllerState &&
+          other.settings == settings &&
+          other.resolvedMode == resolvedMode;
+
+  @override
+  int get hashCode => Object.hash(settings, resolvedMode);
 }
 
 // ── Prefs keys ─────────────────────────────────────────────────────────────
@@ -212,8 +239,7 @@ class ThemeController extends StateNotifier<ThemeControllerState>
     final SharedPreferences prefs = await SharedPreferences.getInstance();
     final ThemeSettings settings = await _readSettings(prefs);
     if (_disposed) return;
-    state = state.copyWith(settings: settings);
-    _recompute(scheduleTimer: true);
+    _apply(settings, scheduleTimer: true);
   }
 
   Future<ThemeSettings> _readSettings(SharedPreferences prefs) async {
@@ -280,15 +306,24 @@ class ThemeController extends StateNotifier<ThemeControllerState>
     await prefs.setInt(_kLightEnd, s.lightEndMinutes);
   }
 
-  void _recompute({required bool scheduleTimer}) {
-    final ThemeSettings settings = state.settings;
+  void _apply(ThemeSettings settings, {required bool scheduleTimer}) {
     final DateTime now = DateTime.now();
     final ThemeMode mode = resolveThemeMode(settings, now);
-    state = ThemeControllerState(settings: settings, resolvedMode: mode);
+    final ThemeControllerState next = ThemeControllerState(
+      settings: settings,
+      resolvedMode: mode,
+    );
+    if (next != state) {
+      state = next;
+    }
 
     if (scheduleTimer) {
       _armBoundaryTimer(settings, now);
     }
+  }
+
+  void _recompute({required bool scheduleTimer}) {
+    _apply(state.settings, scheduleTimer: scheduleTimer);
   }
 
   void _armBoundaryTimer(ThemeSettings settings, DateTime now) {
@@ -312,15 +347,15 @@ class ThemeController extends StateNotifier<ThemeControllerState>
 
   Future<void> setPreference(AppThemePreference preference) async {
     final ThemeSettings next = state.settings.copyWith(preference: preference);
-    state = state.copyWith(settings: next);
-    _recompute(scheduleTimer: true);
+    if (next == state.settings) return;
+    _apply(next, scheduleTimer: true);
     await _persist(next);
   }
 
   Future<void> setScheduleKind(ScheduleKind kind) async {
     final ThemeSettings next = state.settings.copyWith(scheduleKind: kind);
-    state = state.copyWith(settings: next);
-    _recompute(scheduleTimer: true);
+    if (next == state.settings) return;
+    _apply(next, scheduleTimer: true);
     await _persist(next);
   }
 
@@ -332,8 +367,8 @@ class ThemeController extends StateNotifier<ThemeControllerState>
       lightStartMinutes: startMinutes.clamp(0, 24 * 60 - 1),
       lightEndMinutes: endMinutes.clamp(0, 24 * 60 - 1),
     );
-    state = state.copyWith(settings: next);
-    _recompute(scheduleTimer: true);
+    if (next == state.settings) return;
+    _apply(next, scheduleTimer: true);
     await _persist(next);
   }
 
