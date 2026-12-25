@@ -275,18 +275,6 @@ class MoviePass {
   /// Preferred machine-readable show time (ISO-8601).
   final String? showAt;
 
-  String get brandLabel => switch (brand) {
-    MoviePassBrand.bookMyShow => 'BookMyShow',
-    MoviePassBrand.district => 'District',
-    MoviePassBrand.universal => 'Ticket',
-  };
-
-  String get brandMicro => switch (brand) {
-    MoviePassBrand.bookMyShow => 'bookmyshow',
-    MoviePassBrand.district => 'district',
-    MoviePassBrand.universal => 'E-Ticket',
-  };
-
   int get seatCount => seats.length;
 
   String get seatSummary {

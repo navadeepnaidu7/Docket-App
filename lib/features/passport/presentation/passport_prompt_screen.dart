@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/format/date_names.dart';
 import '../../../core/haptics/haptic_service.dart';
 import '../../../core/sound/sound_service.dart';
 import '../../../core/validation/document_validators.dart';
@@ -601,28 +602,13 @@ class _PassportPromptScreenState extends ConsumerState<PassportPromptScreen> {
     );
   }
 
-  static const List<String> _months = <String>[
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
-
   /// 1990-01-31 as 31 Jan 1990; anything else as it is.
   static String _date(String iso) {
     final RegExpMatch? m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(iso);
     if (m == null) return iso;
     final int month = int.parse(m.group(2)!);
     if (month < 1 || month > 12) return iso;
-    return '${int.parse(m.group(3)!)} ${_months[month - 1]} ${m.group(1)}';
+    return '${int.parse(m.group(3)!)} ${DateNames.monthsShort[month - 1]} ${m.group(1)}';
   }
 
   static String _sex(String code) => switch (code) {

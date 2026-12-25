@@ -79,13 +79,6 @@ abstract final class HistoryPassPresentation {
       final String d => d,
     },
   };
-
-  /// Date line under the title: normalised when parseable, raw otherwise.
-  static String? shortDateLabel(WalletPassItem item) {
-    final DateTime? resolved = PassActivityDate.of(item);
-    if (resolved != null) return PassActivityDate.shortDayLabel(resolved);
-    return activityDateLabel(item);
-  }
 }
 
 /// Groups expired passes into non-empty archive folders.

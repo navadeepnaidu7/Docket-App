@@ -41,7 +41,6 @@ class PromptFlowController extends ChangeNotifier {
 
   final Map<String, String> _errors = <String, String>{};
   final List<String> _history = <String>[];
-  final Set<String> _skipped = <String>{};
 
   String? _cursor;
   PromptDirection _direction = PromptDirection.forward;
@@ -80,12 +79,8 @@ class PromptFlowController extends ChangeNotifier {
   PromptDirection get direction => _direction;
 
   bool get isFirstStep => currentIndex == 0;
-  bool get isLastStep => currentIndex == stepCount - 1;
 
-  String? errorFor(String stepId) => _errors[stepId];
   String? get currentError => _errors[current.id];
-
-  bool wasSkipped(String stepId) => _skipped.contains(stepId);
 
   /// True when the current step already holds a value that came from a scan or
   /// the chip, so it should present as a confirmation rather than a question.
@@ -193,7 +188,6 @@ class PromptFlowController extends ChangeNotifier {
     }
 
     _errors.remove(step.id);
-    _skipped.remove(step.id);
     onCommit?.call(Map<String, String>.unmodifiable(_state.values));
 
     // Jumped in from review: go straight back rather than re-walking.
@@ -214,7 +208,6 @@ class PromptFlowController extends ChangeNotifier {
     final PromptStep step = current;
     if (!step.skippable) return;
 
-    _skipped.add(step.id);
     _errors.remove(step.id);
 
     final String? returnTo = _returnTo;

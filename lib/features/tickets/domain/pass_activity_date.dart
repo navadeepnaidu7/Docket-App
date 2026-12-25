@@ -1,3 +1,4 @@
+import '../../../core/format/date_names.dart';
 import 'pass_catalog.dart';
 
 /// Resolves the real-world activity date of a pass (journey / show time).
@@ -12,61 +13,6 @@ import 'pass_catalog.dart';
 /// formatting are hand-rolled and the whole class stays unit-testable.
 abstract final class PassActivityDate {
   PassActivityDate._();
-
-  static const List<String> _monthPrefixes = <String>[
-    'jan',
-    'feb',
-    'mar',
-    'apr',
-    'may',
-    'jun',
-    'jul',
-    'aug',
-    'sep',
-    'oct',
-    'nov',
-    'dec',
-  ];
-
-  static const List<String> _weekdayPrefixes = <String>[
-    'mon',
-    'tue',
-    'wed',
-    'thu',
-    'fri',
-    'sat',
-    'sun',
-  ];
-
-  static const List<String> _monthsLong = <String>[
-    'January',
-    'February',
-    'March',
-    'April',
-    'May',
-    'June',
-    'July',
-    'August',
-    'September',
-    'October',
-    'November',
-    'December',
-  ];
-
-  static const List<String> _monthsShort = <String>[
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
 
   static final RegExp _digits = RegExp(r'^\d+$');
   static final RegExp _separators = RegExp(r'[\s,]+');
@@ -281,7 +227,7 @@ abstract final class PassActivityDate {
         .split(_separators)
         .where((String t) => t.isNotEmpty)
         .toList();
-    if (tokens.isNotEmpty && _isWeekday(tokens.first)) {
+    if (tokens.isNotEmpty && DateNames.isWeekday(tokens.first)) {
       tokens.removeAt(0);
     }
     if (tokens.length != 3) return null;
@@ -294,23 +240,11 @@ abstract final class PassActivityDate {
   ///
   /// Always carries the year — an archive spans years by definition.
   static String monthLabel(DateTime date) =>
-      '${_monthsLong[date.month - 1]} ${date.year}';
-
-  /// Year section header, e.g. "2025".
-  static String yearLabel(DateTime date) => '${date.year}';
-
-  /// Compact card date, e.g. "10 Feb". The section header carries the year.
-  static String shortDayLabel(DateTime date) =>
-      '${date.day} ${_monthsShort[date.month - 1]}';
+      '${DateNames.months[date.month - 1]} ${date.year}';
 
   /// Full day label, e.g. "10 Jan 2024".
   static String dayLabel(DateTime date) =>
-      '${date.day} ${_monthsShort[date.month - 1]} ${date.year}';
-
-  static bool _isWeekday(String token) {
-    if (token.length < 3) return false;
-    return _weekdayPrefixes.contains(token.substring(0, 3).toLowerCase());
-  }
+      '${date.day} ${DateNames.monthsShort[date.month - 1]} ${date.year}';
 
   static DateTime? _assemble({
     required String day,
@@ -319,7 +253,7 @@ abstract final class PassActivityDate {
   }) {
     final int? d = _intToken(day);
     if (d == null || d < 1 || d > 31) return null;
-    final int? m = _monthFromToken(month);
+    final int? m = DateNames.monthNumber(month);
     if (m == null) return null;
     final int? y = _yearFromToken(year);
     if (y == null) return null;
@@ -331,15 +265,6 @@ abstract final class PassActivityDate {
       return null;
     }
     return resolved;
-  }
-
-  /// Month index (1-12) from a name or prefix: `Jan` and `January` both work.
-  static int? _monthFromToken(String token) {
-    if (token.length < 3) return null;
-    final int index = _monthPrefixes.indexOf(
-      token.substring(0, 3).toLowerCase(),
-    );
-    return index == -1 ? null : index + 1;
   }
 
   static int? _yearFromToken(String token) {

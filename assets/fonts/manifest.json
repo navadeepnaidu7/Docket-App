@@ -1,11 +1,5 @@
 [
   {
-    "file": "Inter-Regular.ttf",
-    "sha256": "15b294b67f2f8bbc04d990023ef4aec66502b87dc9040d84abe5f896ccb693de",
-    "bytes": 324796,
-    "url": "https://fonts.gstatic.com/s/a/15b294b67f2f8bbc04d990023ef4aec66502b87dc9040d84abe5f896ccb693de.ttf"
-  },
-  {
     "file": "Inter-Medium.ttf",
     "sha256": "36a36ff7ac46dc2aeceac3a80a87a67e7b844b8fc936699259aac8fba9bcf734",
     "bytes": 325280,
@@ -88,11 +82,5 @@
     "sha256": "f1d1176090d3f4b11d6116bb6e3dfac0e80f9d383dac3af5c8fe373de2e3ceff",
     "bytes": 66564,
     "url": "https://fonts.gstatic.com/s/a/f1d1176090d3f4b11d6116bb6e3dfac0e80f9d383dac3af5c8fe373de2e3ceff.ttf"
-  },
-  {
-    "file": "InstrumentSerif-Regular.ttf",
-    "sha256": "ee7535ec55e3f48b913d66868731b3b35df0800e16d8f8ea95d3a991b71c74d7",
-    "bytes": 48340,
-    "url": "https://fonts.gstatic.com/s/a/ee7535ec55e3f48b913d66868731b3b35df0800e16d8f8ea95d3a991b71c74d7.ttf"
   }
 ]

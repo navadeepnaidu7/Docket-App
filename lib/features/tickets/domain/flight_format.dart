@@ -1,3 +1,4 @@
+import '../../../core/format/date_names.dart';
 import 'flight_pass_models.dart';
 
 /// Display formatting for flight times, always in the airport's zone.
@@ -6,30 +7,6 @@ import 'flight_pass_models.dart';
 /// operators, so flights do not share the bus face's 12-hour formatter.
 abstract final class FlightFormat {
   FlightFormat._();
-
-  static const List<String> _months = <String>[
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
-  static const List<String> _weekdays = <String>[
-    'Mon',
-    'Tue',
-    'Wed',
-    'Thu',
-    'Fri',
-    'Sat',
-    'Sun',
-  ];
 
   /// "06:10", or empty when unknown.
   static String time(AirportTime? t) {
@@ -43,14 +20,14 @@ abstract final class FlightFormat {
   static String day(AirportTime? t) {
     if (t == null) return '';
     final DateTime l = t.local;
-    return '${_weekdays[l.weekday - 1]}, ${l.day} ${_months[l.month - 1]}';
+    return '${DateNames.weekdaysShort[l.weekday - 1]}, ${l.day} ${DateNames.monthsShort[l.month - 1]}';
   }
 
   /// "21 Nov 2026", or empty when unknown.
   static String date(AirportTime? t) {
     if (t == null) return '';
     final DateTime l = t.local;
-    return '${l.day} ${_months[l.month - 1]} ${l.year}';
+    return '${l.day} ${DateNames.monthsShort[l.month - 1]} ${l.year}';
   }
 
   /// "2h 50m" between scheduled departure and arrival, or empty.
@@ -71,6 +48,17 @@ abstract final class FlightFormat {
     if (h == 0) return '${m}m';
     if (m == 0) return '${h}h';
     return '${h}h ${m}m';
+  }
+
+  /// "36,000".
+  static String thousands(int value) {
+    final String digits = value.toString();
+    final StringBuffer out = StringBuffer();
+    for (int i = 0; i < digits.length; i++) {
+      if (i > 0 && (digits.length - i) % 3 == 0) out.write(',');
+      out.write(digits[i]);
+    }
+    return out.toString();
   }
 
   /// Calendar days the arrival lands after the departure, each in its own

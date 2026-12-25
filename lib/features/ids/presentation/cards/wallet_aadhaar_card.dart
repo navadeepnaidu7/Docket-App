@@ -72,13 +72,18 @@ class AadhaarCardFront extends StatelessWidget {
           children: [
             // Decorative green curves in the bottom-right
             Positioned.fill(
-              child: CustomPaint(painter: const AadhaarGreenCurvesPainter()),
+              child: CustomPaint(
+                painter: const AadhaarCurvesPainter(AadhaarCurvesPainter.green),
+              ),
             ),
 
             // Decorative orange curves in the top-left
             Positioned.fill(
               child: CustomPaint(
-                painter: const AadhaarOrangeCurvesPainter(mirrored: true),
+                painter: const AadhaarCurvesPainter(
+                  AadhaarCurvesPainter.orange,
+                  mirrored: true,
+                ),
               ),
             ),
 
@@ -511,13 +516,18 @@ class AadhaarCardBack extends StatelessWidget {
             // Decorative green curves (mirrored for back)
             Positioned.fill(
               child: CustomPaint(
-                painter: const AadhaarGreenCurvesPainter(mirrored: true),
+                painter: const AadhaarCurvesPainter(
+                  AadhaarCurvesPainter.green,
+                  mirrored: true,
+                ),
               ),
             ),
             // Decorative orange curves (not mirrored for back, so bottom-right)
             Positioned.fill(
               child: CustomPaint(
-                painter: const AadhaarOrangeCurvesPainter(mirrored: false),
+                painter: const AadhaarCurvesPainter(
+                  AadhaarCurvesPainter.orange,
+                ),
               ),
             ),
             // Subtle saffron wash — top-right

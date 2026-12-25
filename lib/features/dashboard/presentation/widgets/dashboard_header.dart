@@ -1,5 +1,3 @@
-import 'dart:ui' show ImageFilter;
-
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,58 +18,6 @@ TextStyle dashboardNavTitleStyle(Color ink, {required bool selected}) {
     letterSpacing: -1.2,
     height: 1.0,
   );
-}
-
-class GlassIconButton extends StatefulWidget {
-  const GlassIconButton({super.key, required this.icon, required this.onTap});
-
-  final IconData icon;
-  final VoidCallback onTap;
-
-  @override
-  State<GlassIconButton> createState() => _GlassIconButtonState();
-}
-
-class _GlassIconButtonState extends State<GlassIconButton> {
-  bool _pressed = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTapDown: (_) => setState(() => _pressed = true),
-      onTapCancel: () => setState(() => _pressed = false),
-      onTapUp: (_) => setState(() => _pressed = false),
-      onTap: widget.onTap,
-      child: AnimatedScale(
-        duration: const Duration(milliseconds: 120),
-        curve: Curves.easeOutCubic,
-        scale: _pressed ? 0.96 : 1.0,
-        child: ClipOval(
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-            child: Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.60),
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: Colors.white.withValues(alpha: 0.75),
-                  width: 0.5,
-                ),
-              ),
-              child: Icon(
-                widget.icon,
-                color: const Color(0xFF1C1C1E).withValues(alpha: 0.80),
-                size: 20,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 class DashboardHeader extends StatelessWidget {

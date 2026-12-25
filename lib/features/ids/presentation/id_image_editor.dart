@@ -8,6 +8,7 @@ import 'package:flutter/gestures.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/widgets/scanner/scanner_chrome.dart';
+import '../application/encoded_image_ratio.dart';
 import '../application/id_media_service.dart';
 import 'id_document_ui.dart';
 
@@ -21,7 +22,7 @@ class IdImageEditor extends StatefulWidget {
 class _IdImageEditorState extends State<IdImageEditor> {
   late Uint8List _bytes = widget.bytes;
   late Future<String> _quality = idImageQualityFast(_bytes);
-  late Future<double> _ratio = _readRatio(_bytes);
+  late Future<double> _ratio = encodedImageRatio(_bytes);
   List<Offset> _corners = [
     Offset.zero,
     const Offset(1, 0),
@@ -30,15 +31,6 @@ class _IdImageEditorState extends State<IdImageEditor> {
   ];
   int? _dragging;
   bool _busy = false;
-
-  Future<double> _readRatio(Uint8List bytes) async {
-    final image = await decodeImageFromList(bytes);
-    try {
-      return image.width / image.height;
-    } finally {
-      image.dispose();
-    }
-  }
 
   bool _valid(List<Offset> points) {
     for (var i = 0; i < 4; i++) {
@@ -57,7 +49,7 @@ class _IdImageEditorState extends State<IdImageEditor> {
       if (!mounted) return;
       setState(() {
         _bytes = next;
-        _ratio = _readRatio(next);
+        _ratio = encodedImageRatio(next);
         _quality = idImageQualityFast(next);
         _corners = [
           Offset.zero,

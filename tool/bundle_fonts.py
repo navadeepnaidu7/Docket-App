@@ -16,11 +16,10 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
 FAMILIES = {
-    "Inter": ("inter", "i", "inter", [400, 500, 600, 700, 800, 900]),
+    "Inter": ("inter", "i", "inter", [500, 600, 700, 800, 900]),
     "RobotoMono": ("robotoMono", "r", "robotomono", [400, 500, 600, 700]),
     "NotoSansDevanagari": ("notoSansDevanagari", "n", "notosansdevanagari", [700]),
     "Geist": ("geist", "g", "geist", [400, 500, 600, 700]),
-    "InstrumentSerif": ("instrumentSerif", "i", "instrumentserif", [400]),
 }
 WEIGHTS = {400: "Regular", 500: "Medium", 600: "SemiBold", 700: "Bold",
            800: "ExtraBold", 900: "Black"}

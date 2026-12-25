@@ -179,7 +179,7 @@ which is what the test asserts — not a measured frame time.
 | # | Severity | Area |
 |---|----------|------|
 | 4 | HIGH | Home/Manage/Trash double crossfade — two 350ms switches, a 320ms bar slide, a delayed 280ms picker close |
-| 7 | HIGH | `document_entry_scaffold` 280ms switch wrapping a second 480ms `EntryReveal` |
+| 7 | HIGH | ~~`document_entry_scaffold` 280ms switch wrapping a second 480ms `EntryReveal`~~ (resolved: the unused scaffold was removed) |
 | 8 | MEDIUM | `pill_tab_bar` rebuilds whole bar per tick; 300ms tab vs 600ms backdrop tint |
 | 9 | MEDIUM | Reduced motion handled in only two files — needs centralising |
 | 10 | MEDIUM | ~~Card tilt snaps to zero on release~~ (fixed, see Responsiveness rules); 500ms flip is too long |
@@ -188,5 +188,5 @@ which is what the test asserts — not a measured frame time.
 | 13 | MEDIUM | `view_picker` starts at `scale(0.88)` |
 | M1-M4 | — | State continuity: wallet, scanner, validation feedback, trash removal |
 
-The curve token from finding 6 is the hook for most of those: 4, 7 and 8 are duration
+The curve token from finding 6 is the hook for most of those: 4 and 8 are duration
 and coordination work on switches that now share one curve.

@@ -85,11 +85,3 @@ String fixDigitWords(String text) {
     return out.toString();
   });
 }
-
-/// The digit runs of [text] in reading order, after [fixDigitWords].
-List<String> digitRuns(String text) {
-  return RegExp(r'\d+')
-      .allMatches(fixDigitWords(text))
-      .map((Match match) => match.group(0)!)
-      .toList();
-}

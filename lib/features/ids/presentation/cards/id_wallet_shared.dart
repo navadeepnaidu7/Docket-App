@@ -115,244 +115,78 @@ class IdCardEmblemPng extends StatelessWidget {
 
 // ── Aadhaar-specific painters ─────────────────────────────────────────────────
 
-/// Draws soft organic green curves matching the official Aadhaar card motif.
+/// The three strokes and the corner fill of [AadhaarCurvesPainter].
+typedef AadhaarCurvePalette = ({
+  Color outer,
+  Color middle,
+  Color inner,
+  Color corner,
+});
+
+/// Draws the soft organic curves of the official Aadhaar card motif.
 /// Set [mirrored] to true for the back card (curves from top-left).
-class AadhaarGreenCurvesPainter extends CustomPainter {
-  const AadhaarGreenCurvesPainter({this.mirrored = false});
+class AadhaarCurvesPainter extends CustomPainter {
+  const AadhaarCurvesPainter(this.palette, {this.mirrored = false});
+
+  static const AadhaarCurvePalette green = (
+    outer: Color(0x1C718B3D),
+    middle: Color(0x14A4C264),
+    inner: Color(0x10C5D99A),
+    corner: Color(0x08718B3D),
+  );
+  static const AadhaarCurvePalette orange = (
+    outer: Color(0x1CF5A623),
+    middle: Color(0x14FFAB40),
+    inner: Color(0x10FFD180),
+    corner: Color(0x08F5A623),
+  );
+
+  final AadhaarCurvePalette palette;
   final bool mirrored;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
+    final double w = size.width;
+    final double h = size.height;
 
-    if (mirrored) {
-      _drawCurve(
-        canvas,
-        start: Offset(0, h * 0.25),
-        cp1: Offset(w * 0.3, h * 0.08),
-        cp2: Offset(w * 0.55, h * 0.18),
-        end: Offset(w * 0.75, 0),
-        color: const Color(0x1C718B3D),
-        strokeWidth: 2.5,
-      );
-      _drawCurve(
-        canvas,
-        start: Offset(0, h * 0.40),
-        cp1: Offset(w * 0.25, h * 0.15),
-        cp2: Offset(w * 0.48, h * 0.25),
-        end: Offset(w * 0.68, 0),
-        color: const Color(0x14A4C264),
-        strokeWidth: 2.0,
-      );
-      _drawCurve(
-        canvas,
-        start: Offset(0, h * 0.52),
-        cp1: Offset(w * 0.18, h * 0.25),
-        cp2: Offset(w * 0.38, h * 0.32),
-        end: Offset(w * 0.58, 0),
-        color: const Color(0x10C5D99A),
-        strokeWidth: 3.0,
-      );
-      // Subtle fill for corner
-      final fillPath = Path()
-        ..moveTo(0, h * 0.15)
-        ..cubicTo(w * 0.15, 0, w * 0.3, h * 0.05, w * 0.5, 0)
-        ..lineTo(0, 0)
-        ..close();
+    // Every coordinate is a fraction of the card.
+    void curve(List<double> p, Color color, double strokeWidth) {
       canvas.drawPath(
-        fillPath,
+        Path()
+          ..moveTo(w * p[0], h * p[1])
+          ..cubicTo(w * p[2], h * p[3], w * p[4], h * p[5], w * p[6], h * p[7]),
         Paint()
-          ..color = const Color(0x08718B3D)
-          ..style = PaintingStyle.fill,
-      );
-    } else {
-      _drawCurve(
-        canvas,
-        start: Offset(w * 0.35, h),
-        cp1: Offset(w * 0.55, h * 0.65),
-        cp2: Offset(w * 0.75, h * 0.80),
-        end: Offset(w, h * 0.45),
-        color: const Color(0x1C718B3D),
-        strokeWidth: 2.5,
-      );
-      _drawCurve(
-        canvas,
-        start: Offset(w * 0.45, h),
-        cp1: Offset(w * 0.60, h * 0.72),
-        cp2: Offset(w * 0.78, h * 0.85),
-        end: Offset(w, h * 0.55),
-        color: const Color(0x14A4C264),
-        strokeWidth: 2.0,
-      );
-      _drawCurve(
-        canvas,
-        start: Offset(w * 0.52, h),
-        cp1: Offset(w * 0.66, h * 0.78),
-        cp2: Offset(w * 0.84, h * 0.90),
-        end: Offset(w, h * 0.65),
-        color: const Color(0x10C5D99A),
-        strokeWidth: 3.0,
-      );
-      // Subtle fill for corner
-      final fillPath = Path()
-        ..moveTo(w * 0.6, h)
-        ..cubicTo(w * 0.72, h * 0.82, w * 0.86, h * 0.88, w, h * 0.72)
-        ..lineTo(w, h)
-        ..close();
-      canvas.drawPath(
-        fillPath,
-        Paint()
-          ..color = const Color(0x08718B3D)
-          ..style = PaintingStyle.fill,
+          ..color = color
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = strokeWidth
+          ..strokeCap = StrokeCap.round,
       );
     }
-  }
 
-  void _drawCurve(
-    Canvas canvas, {
-    required Offset start,
-    required Offset cp1,
-    required Offset cp2,
-    required Offset end,
-    required Color color,
-    required double strokeWidth,
-  }) {
-    final path = Path()
-      ..moveTo(start.dx, start.dy)
-      ..cubicTo(cp1.dx, cp1.dy, cp2.dx, cp2.dy, end.dx, end.dy);
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = color
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = strokeWidth
-        ..strokeCap = StrokeCap.round,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant AadhaarGreenCurvesPainter old) =>
-      old.mirrored != mirrored;
-}
-
-class AadhaarOrangeCurvesPainter extends CustomPainter {
-  const AadhaarOrangeCurvesPainter({this.mirrored = false});
-  final bool mirrored;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
-
+    final Path corner = Path();
     if (mirrored) {
-      _drawCurve(
-        canvas,
-        start: Offset(0, h * 0.25),
-        cp1: Offset(w * 0.3, h * 0.08),
-        cp2: Offset(w * 0.55, h * 0.18),
-        end: Offset(w * 0.75, 0),
-        color: const Color(0x1CF5A623),
-        strokeWidth: 2.5,
-      );
-      _drawCurve(
-        canvas,
-        start: Offset(0, h * 0.40),
-        cp1: Offset(w * 0.25, h * 0.15),
-        cp2: Offset(w * 0.48, h * 0.25),
-        end: Offset(w * 0.68, 0),
-        color: const Color(0x14FFAB40),
-        strokeWidth: 2.0,
-      );
-      _drawCurve(
-        canvas,
-        start: Offset(0, h * 0.52),
-        cp1: Offset(w * 0.18, h * 0.25),
-        cp2: Offset(w * 0.38, h * 0.32),
-        end: Offset(w * 0.58, 0),
-        color: const Color(0x10FFD180),
-        strokeWidth: 3.0,
-      );
-      // Subtle fill for corner
-      final fillPath = Path()
+      curve([0, 0.25, 0.3, 0.08, 0.55, 0.18, 0.75, 0], palette.outer, 2.5);
+      curve([0, 0.40, 0.25, 0.15, 0.48, 0.25, 0.68, 0], palette.middle, 2);
+      curve([0, 0.52, 0.18, 0.25, 0.38, 0.32, 0.58, 0], palette.inner, 3);
+      corner
         ..moveTo(0, h * 0.15)
         ..cubicTo(w * 0.15, 0, w * 0.3, h * 0.05, w * 0.5, 0)
-        ..lineTo(0, 0)
-        ..close();
-      canvas.drawPath(
-        fillPath,
-        Paint()
-          ..color = const Color(0x08F5A623)
-          ..style = PaintingStyle.fill,
-      );
+        ..lineTo(0, 0);
     } else {
-      _drawCurve(
-        canvas,
-        start: Offset(w * 0.35, h),
-        cp1: Offset(w * 0.55, h * 0.65),
-        cp2: Offset(w * 0.75, h * 0.80),
-        end: Offset(w, h * 0.45),
-        color: const Color(0x1CF5A623),
-        strokeWidth: 2.5,
-      );
-      _drawCurve(
-        canvas,
-        start: Offset(w * 0.45, h),
-        cp1: Offset(w * 0.60, h * 0.72),
-        cp2: Offset(w * 0.78, h * 0.85),
-        end: Offset(w, h * 0.55),
-        color: const Color(0x14FFAB40),
-        strokeWidth: 2.0,
-      );
-      _drawCurve(
-        canvas,
-        start: Offset(w * 0.52, h),
-        cp1: Offset(w * 0.66, h * 0.78),
-        cp2: Offset(w * 0.84, h * 0.90),
-        end: Offset(w, h * 0.65),
-        color: const Color(0x10FFD180),
-        strokeWidth: 3.0,
-      );
-      // Subtle fill for corner
-      final fillPath = Path()
+      curve([0.35, 1, 0.55, 0.65, 0.75, 0.80, 1, 0.45], palette.outer, 2.5);
+      curve([0.45, 1, 0.60, 0.72, 0.78, 0.85, 1, 0.55], palette.middle, 2);
+      curve([0.52, 1, 0.66, 0.78, 0.84, 0.90, 1, 0.65], palette.inner, 3);
+      corner
         ..moveTo(w * 0.6, h)
         ..cubicTo(w * 0.72, h * 0.82, w * 0.86, h * 0.88, w, h * 0.72)
-        ..lineTo(w, h)
-        ..close();
-      canvas.drawPath(
-        fillPath,
-        Paint()
-          ..color = const Color(0x08F5A623)
-          ..style = PaintingStyle.fill,
-      );
+        ..lineTo(w, h);
     }
-  }
-
-  void _drawCurve(
-    Canvas canvas, {
-    required Offset start,
-    required Offset cp1,
-    required Offset cp2,
-    required Offset end,
-    required Color color,
-    required double strokeWidth,
-  }) {
-    final path = Path()
-      ..moveTo(start.dx, start.dy)
-      ..cubicTo(cp1.dx, cp1.dy, cp2.dx, cp2.dy, end.dx, end.dy);
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = color
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = strokeWidth
-        ..strokeCap = StrokeCap.round,
-    );
+    canvas.drawPath(corner..close(), Paint()..color = palette.corner);
   }
 
   @override
-  bool shouldRepaint(covariant AadhaarOrangeCurvesPainter old) =>
-      old.mirrored != mirrored;
+  bool shouldRepaint(covariant AadhaarCurvesPainter old) =>
+      old.mirrored != mirrored || old.palette != palette;
 }
 
 class IdCardSlideGradient extends GradientTransform {

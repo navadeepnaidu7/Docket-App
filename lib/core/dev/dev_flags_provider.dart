@@ -63,9 +63,6 @@ class DevFlagsNotifier extends StateNotifier<DevFlags> {
     await prefs.setBool(_kUseMockPasses, value);
   }
 
-  Future<void> toggleUseMockPasses() =>
-      setUseMockPasses(!state.useMockPasses);
-
   Future<void> setApiBaseUrl(String url) async {
     if (!DevConfig.allowRuntimeOverrides) return;
     final String trimmed = url.trim();
@@ -88,8 +85,6 @@ class DevFlagsNotifier extends StateNotifier<DevFlags> {
     final SharedPreferences prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_kMockSignedIn, value);
   }
-
-  Future<void> toggleMockSignedIn() => setMockSignedIn(!state.mockSignedIn);
 
   Future<void> setDevAuthIdToken(String token) async {
     if (!DevConfig.allowRuntimeOverrides) return;

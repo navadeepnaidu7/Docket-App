@@ -539,9 +539,9 @@ class _Between extends StatelessWidget {
         ? '${FlightFormat.compact(now.difference(off.instant))} flown'
         : FlightFormat.duration(pass.departAt, pass.arriveAt);
     final String distance = airborne && at != null && b != null
-        ? '${_thousands(greatCircleKm(at, b).round())} km left'
+        ? '${FlightFormat.thousands(greatCircleKm(at, b).round())} km left'
         : (a != null && b != null
-              ? '${_thousands(greatCircleKm(a, b).round())} km'
+              ? '${FlightFormat.thousands(greatCircleKm(a, b).round())} km'
               : '');
 
     final TextStyle style = PassType.caption(palette.muted);
@@ -801,14 +801,4 @@ class _Row extends StatelessWidget {
     FlightUpdateKind.bags => Icons.luggage_rounded,
     FlightUpdateKind.alert => Icons.error_outline_rounded,
   };
-}
-
-String _thousands(int v) {
-  final String s = v.toString();
-  final StringBuffer out = StringBuffer();
-  for (int i = 0; i < s.length; i++) {
-    if (i > 0 && (s.length - i) % 3 == 0) out.write(',');
-    out.write(s[i]);
-  }
-  return out.toString();
 }

@@ -54,7 +54,6 @@ dependencies:
   flutter_secure_storage: ">=10.3.1 <11.0.0"
   camera: ^0.12.0+2
   google_mlkit_text_recognition: ^0.16.0
-  google_mlkit_face_detection: ^0.14.0
   google_mlkit_barcode_scanning: ^0.15.0
   qr_flutter: ^4.1.0
   # Renders the non-QR symbologies a real ticket can carry: cinemas print Code
@@ -68,8 +67,6 @@ dependencies:
   file_picker: ^8.1.7
   # Photo library access for picking document images on iOS and Android.
   image_picker: ^1.1.2
-  # Renders PDF first-page thumbnails and hero previews directly from decrypted bytes in memory.
-  pdfx: ^2.6.0
   # Hands a PDF to whichever viewer the device already has. That needs a real
   # file on disk, so see AttachmentOpenService for the decrypt-open-purge
   # lifecycle that keeps the plaintext window as short as possible.
@@ -141,7 +138,6 @@ flutter:
     - assets/summary/coach.svg
     - assets/emoji/waving_hand.json
     # Exact google_fonts variants, available offline on the first launch.
-    - assets/fonts/Inter-Regular.ttf
     - assets/fonts/Inter-Medium.ttf
     - assets/fonts/Inter-SemiBold.ttf
     - assets/fonts/Inter-Bold.ttf
@@ -156,42 +152,27 @@ flutter:
     - assets/fonts/Geist-Medium.ttf
     - assets/fonts/Geist-SemiBold.ttf
     - assets/fonts/Geist-Bold.ttf
-    - assets/fonts/InstrumentSerif-Regular.ttf
     - assets/fonts/Inter-OFL.txt
     - assets/fonts/RobotoMono-OFL.txt
     - assets/fonts/NotoSansDevanagari-OFL.txt
     - assets/fonts/Geist-OFL.txt
-    - assets/fonts/InstrumentSerif-OFL.txt
-    - assets/branding/docket_icon.png
-    - assets/branding/docket_mark.svg
     - assets/onboarding/brands/
     - assets/passes/bookmyshow.svg
     - assets/passes/bookmyshow-logo-vector.svg
-    - assets/passes/zomato.svg
     - assets/passes/district-logo.svg
     - assets/passes/history_clock.svg
     - assets/passes/fixtures/dune_part_three_logo.png
     - assets/passes/fixtures/dune_part_three_poster.jpg
     - assets/passes/fixtures/avengers_doomsday_poster.jpg
-    # Lucide line icons (ISC) — see ATTRIBUTIONS.md. Directory entry: this set
-    # grows as pass categories are added.
-    - assets/passes/icons/
-    # Lucide UI glyphs (ISC), same set and stroke as above. See ATTRIBUTIONS.md.
+    # Lucide UI glyphs (ISC), stroke-width 1.5. See ATTRIBUTIONS.md.
     - assets/icons/
     - assets/auth/google/android_dark_rd_SI.svg
     - assets/auth/google/ios_dark_rd_SI.svg
-    - assets/auth/google/ios_dark_rd_na.svg
     - assets/auth/google/g_mark.svg
     - assets/navbar/ids_filled.svg
     - assets/navbar/ids_unfilled.svg
-    - assets/navbar/passes_filled.svg
-    - assets/navbar/passes_unfilled.svg
-    - assets/navbar/alt/ids_filled.svg
-    - assets/navbar/alt/ids_unfilled.svg
     - assets/navbar/alt/passes_filled.svg
     - assets/navbar/alt/passes_unfilled.svg
-    - assets/wallet/passport/ashoka_chakra.svg
-    - assets/wallet/passport/emblems/emblem_22.png
     - assets/wallet/passport/emblems/emblem_28.png
     - assets/wallet/passport/emblems/emblem_32.png
     - assets/wallet/passport/emblems/emblem_34.png

@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:pdfrx/pdfrx.dart';
 
 import '../../../../core/sound/sound_service.dart';
 import '../../../../core/theme/app_theme.dart';
@@ -31,11 +33,71 @@ bool passIngestUsesFileMorph(PassIngestUiState state) {
     _ => null,
   };
   if (request is! FilePassIngestRequest) return false;
-  if (request.path.trim().isEmpty) return false;
+  return _sourceExists[request] ??= _fileExists(request.path);
+}
+
+/// Checked once per request: this is asked from build, on every ingest frame.
+final Expando<bool> _sourceExists = Expando<bool>();
+
+bool _fileExists(String path) {
+  if (path.trim().isEmpty) return false;
   try {
-    return File(request.path).existsSync();
+    return File(path).existsSync();
   } catch (_) {
     return false;
+  }
+}
+
+/// Longest side of the picture behind the scan sweep.
+const int _photoLongEdge = 2048;
+const int _pdfLongEdge = 1600;
+
+/// The first page's pixels, straight from the renderer.
+Future<ui.Image> _pdfPreview(Uint8List bytes) async {
+  final PdfDocument pdf = await openIdPdf(bytes);
+  try {
+    if (pdf.pages.isEmpty) throw const FormatException('Empty PDF');
+    final PdfPage page = pdf.pages.first;
+    final double longEdge = math.max(page.width, page.height);
+    if (page.width <= 0 || page.height <= 0) {
+      throw const FormatException('Invalid page size');
+    }
+    final PdfImage? rendered = await page.render(
+      fullWidth: math.max(1, page.width * _pdfLongEdge / longEdge),
+      fullHeight: math.max(1, page.height * _pdfLongEdge / longEdge),
+      backgroundColor: 0xFFFFFFFF,
+    );
+    if (rendered == null) throw const FormatException('Could not read PDF');
+    try {
+      return await rendered.createImage();
+    } finally {
+      rendered.dispose();
+    }
+  } finally {
+    await pdf.dispose();
+  }
+}
+
+/// A photo decoded no larger than the sweep needs; a 12 MP original would
+/// otherwise hold about 48 MB for a preview.
+Future<ui.Image> _photoPreview(Uint8List bytes) async {
+  final ui.Codec codec = await ui.instantiateImageCodecWithSize(
+    await ui.ImmutableBuffer.fromUint8List(bytes),
+    getTargetSize: (int width, int height) {
+      final double scale = math.min(
+        1,
+        _photoLongEdge / math.max(1, math.max(width, height)),
+      );
+      return ui.TargetImageSize(
+        width: math.max(1, (width * scale).round()),
+        height: math.max(1, (height * scale).round()),
+      );
+    },
+  );
+  try {
+    return (await codec.getNextFrame()).image;
+  } finally {
+    codec.dispose();
   }
 }
 
@@ -146,22 +208,9 @@ class _PassIngestMorphOverlayState extends State<PassIngestMorphOverlay> {
           (rawBytes.length >= 5 &&
               String.fromCharCodes(rawBytes.take(5)) == '%PDF-');
 
-      late final Uint8List imageBytes;
-      if (isPdf) {
-        final pdf = await openIdPdf(rawBytes);
-        try {
-          if (pdf.pages.isEmpty) {
-            throw const FormatException('Empty PDF');
-          }
-          imageBytes = await rasterIdPage(pdf.pages.first, longEdge: 1600);
-        } finally {
-          await pdf.dispose();
-        }
-      } else {
-        imageBytes = rawBytes;
-      }
-
-      final ui.Image decoded = await decodeImageFromList(imageBytes);
+      final ui.Image decoded = isPdf
+          ? await _pdfPreview(rawBytes)
+          : await _photoPreview(rawBytes);
       if (!mounted || gen != _loadGeneration) {
         decoded.dispose();
         return;

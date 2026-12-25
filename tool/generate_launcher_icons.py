@@ -1,4 +1,4 @@
-"""Generate the Docket app icon (v5) for Android and the bundled branding.
+"""Generate the Docket app icon (v5) for Android.
 
 Renders tool/design_src/docket_icon/layers.html with headless Chrome or Edge
 (transparent background, 2x) and writes:
@@ -9,7 +9,6 @@ Renders tool/design_src/docket_icon/layers.html with headless Chrome or Edge
   inside the 66dp safe zone, so no mask clips them.
 - android/app/src/main/res/mipmap-*/ic_launcher{,_round}.png: legacy icons.
 - android/app/src/main/ic_launcher-playstore.png: 512px Play listing icon.
-- assets/branding/docket_icon.png: 512px full-square icon bundled in the app.
 - tool/icon_masters/: 1024px masters of each layer and the composite.
 
 The monochrome (themed icon) layer and the notification icon are hand-written
@@ -33,7 +32,6 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "tool" / "design_src" / "docket_icon" / "layers.html"
 RES = ROOT / "android" / "app" / "src" / "main" / "res"
 PLAY = ROOT / "android" / "app" / "src" / "main" / "ic_launcher-playstore.png"
-BRANDING = ROOT / "assets" / "branding" / "docket_icon.png"
 MASTERS = ROOT / "tool" / "icon_masters"
 
 DENSITIES = {"mdpi": 1, "hdpi": 1.5, "xhdpi": 2, "xxhdpi": 3, "xxxhdpi": 4}
@@ -152,9 +150,8 @@ def main() -> None:
             save(resize(masked(icon, "square"), int(48 * scale)), out / "ic_launcher.png")
             save(resize(masked(icon, "round"), int(48 * scale)), out / "ic_launcher_round.png")
 
-        print("Play listing and bundled branding:")
+        print("Play listing:")
         save(resize(icon, 512), PLAY, rgb=True)
-        save(resize(icon, 512), BRANDING, rgb=True)
 
         print("1024px masters:")
         save(render("fgonly", 512, tmp_dir), MASTERS / "docket_icon_foreground_1024.png")

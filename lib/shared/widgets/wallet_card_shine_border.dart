@@ -161,34 +161,40 @@ class _AppleShineBorderPainter extends CustomPainter {
     final double angle = progress.value * math.pi * 2;
     final double v = opacity.value.clamp(0.0, 1.0);
 
-    Shader buildShader(double layerIntensity) {
-      final double a = layerIntensity * v;
-      final Color highlight = Colors.white;
-      final Color ice = const Color(0xFFD4ECFF);
-      final Color sky = const Color(0xFF5EB8FF);
-      final Color appleBlue = const Color(0xFF32A8FF);
-      final Color baseTint = isDark
-          ? const Color(0xFF8EC8FF)
-          : const Color(0xFF4DA3FF);
-
-      return SweepGradient(
-        center: Alignment.center,
-        colors: [
-          baseTint.withValues(alpha: 0.143 * a),
-          ice.withValues(alpha: 0.325 * a),
-          sky.withValues(alpha: 0.507 * a),
-          appleBlue.withValues(alpha: 0.553 * a),
-          highlight.withValues(alpha: 0.65 * a),
-          appleBlue.withValues(alpha: 0.533 * a),
-          sky.withValues(alpha: 0.468 * a),
-          ice.withValues(alpha: 0.312 * a),
-          baseTint.withValues(alpha: 0.13 * a),
-          baseTint.withValues(alpha: 0.143 * a),
-        ],
-        stops: const [0.0, 0.14, 0.30, 0.42, 0.50, 0.58, 0.70, 0.86, 0.96, 1.0],
-        transform: GradientRotation(angle),
-      ).createShader(shaderRect);
-    }
+    // One sweep serves all three rings; each ring's paint alpha sets its
+    // strength.
+    const Color ice = Color(0xFFD4ECFF);
+    const Color sky = Color(0xFF5EB8FF);
+    const Color appleBlue = Color(0xFF32A8FF);
+    final Color baseTint = isDark
+        ? const Color(0xFF8EC8FF)
+        : const Color(0xFF4DA3FF);
+    final Shader sweep = SweepGradient(
+      colors: [
+        baseTint.withValues(alpha: 0.143),
+        ice.withValues(alpha: 0.325),
+        sky.withValues(alpha: 0.507),
+        appleBlue.withValues(alpha: 0.553),
+        Colors.white.withValues(alpha: 0.65),
+        appleBlue.withValues(alpha: 0.533),
+        sky.withValues(alpha: 0.468),
+        ice.withValues(alpha: 0.312),
+        baseTint.withValues(alpha: 0.13),
+        baseTint.withValues(alpha: 0.143),
+      ],
+      stops: const [0.0, 0.14, 0.30, 0.42, 0.50, 0.58, 0.70, 0.86, 0.96, 1.0],
+      transform: GradientRotation(angle),
+    ).createShader(shaderRect);
+    void ring(double width, double strength, [MaskFilter? blur]) =>
+        canvas.drawRRect(
+          rrect,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = width
+            ..color = Colors.black.withValues(alpha: strength * v)
+            ..shader = sweep
+            ..maskFilter = blur,
+        );
 
     // Soft constant edge so the card always has a visible rim when active.
     final Paint baseRingPaint = Paint()
@@ -198,25 +204,9 @@ class _AppleShineBorderPainter extends CustomPainter {
           .withValues(alpha: 0.182 * v);
     canvas.drawRRect(rrect, baseRingPaint);
 
-    final Paint outerGlowPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 6.5
-      ..shader = buildShader(0.72)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6);
-    canvas.drawRRect(rrect, outerGlowPaint);
-
-    final Paint glowPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 3.9
-      ..shader = buildShader(0.88)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3.25);
-    canvas.drawRRect(rrect, glowPaint);
-
-    final Paint ringPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.82
-      ..shader = buildShader(1.0);
-    canvas.drawRRect(rrect, ringPaint);
+    ring(6.5, 0.72, const MaskFilter.blur(BlurStyle.normal, 6));
+    ring(3.9, 0.88, const MaskFilter.blur(BlurStyle.normal, 3.25));
+    ring(1.82, 1);
   }
 
   @override

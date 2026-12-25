@@ -8,13 +8,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/dev/dev_config.dart';
 import '../../../core/haptics/haptic_service.dart';
 import '../../../core/haptics/haptics_provider.dart';
+import '../../../core/storage/persisted_preference.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/widgets/shining_action_label.dart';
 import '../../cards/application/payment_card_stack_provider.dart';
 import '../../ids/application/id_list_provider.dart';
-import '../../ids/domain/id_document.dart';
 import '../../passport/application/passport_list_provider.dart';
-import '../../passport/domain/passport_profile.dart';
 import '../../tickets/application/movie_artwork_blend_provider.dart';
 import '../../tickets/presentation/calendar/calendar_import_screen.dart';
 import '../../auth/application/auth_session_provider.dart';
@@ -108,10 +107,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         : const Color(0xFFFFFFFF);
     final Color borderColor = ink.withValues(alpha: isDark ? 0.08 : 0.05);
 
-    final List<PassportProfile> passports = ref.watch(passportListProvider);
-    final List<IdDocument> idDocs = ref.watch(idListProvider);
-    final AuthSession session = ref.watch(authSessionProvider);
-
+    // Nothing is watched here: each row or section watches its own setting, so
+    // flipping one switch does not rebuild the whole screen.
     return Scaffold(
       backgroundColor: scaffoldBg,
       body: SafeArea(
@@ -154,11 +151,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           child: ValueListenableBuilder<bool>(
                             valueListenable: _effectsOn,
                             builder: (BuildContext context, bool effectsOn, _) {
-                              return WalletMembershipCard(
-                                passports: passports,
-                                idDocs: idDocs,
-                                isDark: isDark,
-                                enableMotion: effectsOn,
+                              return Consumer(
+                                builder: (_, WidgetRef ref, _) =>
+                                    WalletMembershipCard(
+                                      passports: ref.watch(
+                                        passportListProvider,
+                                      ),
+                                      idDocs: ref.watch(idListProvider),
+                                      isDark: isDark,
+                                      enableMotion: effectsOn,
+                                    ),
                               );
                             },
                           ),
@@ -188,28 +190,24 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       children: [
                         const ThemeAppearanceBlock(),
                         const SettingsDivider(),
-                        SettingsToggleRow(
+                        _PreferenceToggleRow(
                           icon: Icons.vibration_rounded,
                           iconColor: const Color(0xFFE07A2F),
                           title: 'Haptics',
-                          value: ref.watch(hapticsEnabledProvider),
-                          onChanged: (_) {
-                            final bool enabled = ref.read(
-                              hapticsEnabledProvider,
-                            );
-                            if (enabled) HapticService.select();
-                            ref.read(hapticsEnabledProvider.notifier).toggle();
-                          },
+                          provider: hapticsEnabledProvider,
                         ),
                         const SettingsDivider(),
-                        ProfileAvatarShapeRow(
-                          shape: ref.watch(profileAvatarShapeProvider),
-                          onTap: () {
-                            HapticService.select();
-                            ref
-                                .read(profileAvatarShapeProvider.notifier)
-                                .toggle();
-                          },
+                        Consumer(
+                          builder: (_, WidgetRef ref, _) =>
+                              ProfileAvatarShapeRow(
+                                shape: ref.watch(profileAvatarShapeProvider),
+                                onTap: () {
+                                  HapticService.select();
+                                  ref
+                                      .read(profileAvatarShapeProvider.notifier)
+                                      .toggle();
+                                },
+                              ),
                         ),
                       ],
                     ),
@@ -220,29 +218,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       borderColor: borderColor,
                       isDark: isDark,
                       children: [
-                        SettingsToggleRow(
+                        _PreferenceToggleRow(
                           icon: CupertinoIcons.textformat_abc,
                           iconColor: const Color(0xFF2F6FED),
                           title: 'Labels',
-                          value: ref.watch(showNavLabelsProvider),
-                          onChanged: (_) {
-                            HapticService.select();
-                            ref.read(showNavLabelsProvider.notifier).toggle();
-                          },
+                          provider: showNavLabelsProvider,
                         ),
                         const SettingsDivider(),
-                        SettingsToggleRow(
+                        _PreferenceToggleRow(
                           icon: Icons.search_rounded,
                           iconColor: const Color(0xFF0FA968),
                           title: 'Search button',
                           subtitle: 'Search your wallet from the Home header',
-                          value: ref.watch(searchButtonEnabledProvider),
-                          onChanged: (_) {
-                            HapticService.select();
-                            ref
-                                .read(searchButtonEnabledProvider.notifier)
-                                .toggle();
-                          },
+                          provider: searchButtonEnabledProvider,
                         ),
                       ],
                     ),
@@ -253,75 +241,49 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       borderColor: borderColor,
                       isDark: isDark,
                       children: [
-                        SettingsToggleRow(
+                        _PreferenceToggleRow(
                           icon: Icons.account_balance_wallet_outlined,
                           iconColor: const Color(0xFF2F6FED),
                           title: 'Stack payment cards',
                           subtitle:
                               'Group bank cards into one Wallet-style stack',
-                          value: ref.watch(paymentCardStackProvider),
-                          onChanged: (enabled) {
-                            HapticService.select();
-                            ref
-                                .read(paymentCardStackProvider.notifier)
-                                .setEnabled(enabled);
-                          },
+                          provider: paymentCardStackProvider,
                         ),
                         const SettingsDivider(),
-                        SettingsToggleRow(
+                        _PreferenceToggleRow(
                           icon: Icons.auto_awesome_rounded,
                           iconColor: const Color(0xFF5E5CE6),
                           title: 'Card shine border',
                           subtitle:
                               'After 3.5s on ID cards, a soft iridescent border appears',
-                          value: ref.watch(cardShineBorderProvider),
-                          onChanged: (_) {
-                            HapticService.select();
-                            ref.read(cardShineBorderProvider.notifier).toggle();
-                          },
+                          provider: cardShineBorderProvider,
                         ),
                         const SettingsDivider(),
-                        SettingsToggleRow(
+                        _PreferenceToggleRow(
                           icon: Icons.filter_list_rounded,
                           iconColor: const Color(0xFF2F6FED),
                           title: 'Card category filter',
                           subtitle:
                               'Filter menu on Home — pick a type or clear with ×',
-                          value: ref.watch(walletFilterEnabledProvider),
-                          onChanged: (_) {
-                            HapticService.select();
-                            ref
-                                .read(walletFilterEnabledProvider.notifier)
-                                .toggle();
-                          },
+                          provider: walletFilterEnabledProvider,
                         ),
                         const SettingsDivider(),
-                        SettingsToggleRow(
+                        _PreferenceToggleRow(
                           icon: Icons.style_rounded,
                           iconColor: const Color(0xFF0FA968),
                           title: 'Stacked pass deck',
                           subtitle:
                               'Passes overlap in a deck you swipe sideways, '
                               'instead of the vertical roll',
-                          value: ref.watch(passDeckModeProvider),
-                          onChanged: (_) {
-                            HapticService.select();
-                            ref.read(passDeckModeProvider.notifier).toggle();
-                          },
+                          provider: passDeckModeProvider,
                         ),
                         const SettingsDivider(),
-                        SettingsToggleRow(
+                        _PreferenceToggleRow(
                           icon: Icons.movie_outlined,
                           iconColor: const Color(0xFF5E5CE6),
                           title: 'Movie artwork blend',
                           subtitle: 'Blend movie posters into your pass cards',
-                          value: ref.watch(movieArtworkBlendProvider),
-                          onChanged: (enabled) {
-                            HapticService.select();
-                            ref
-                                .read(movieArtworkBlendProvider.notifier)
-                                .setEnabled(enabled);
-                          },
+                          provider: movieArtworkBlendProvider,
                         ),
                       ],
                     ),
@@ -331,54 +293,64 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       borderColor: borderColor,
                       isDark: isDark,
                     ),
-                    if (session.isSignedIn) ...[
-                      const SizedBox(height: 20),
-                      SettingsSection(
-                        title: 'Account',
-                        surface: surface,
-                        borderColor: borderColor,
-                        isDark: isDark,
-                        children: [
-                          SettingsLinkRow(
-                            icon: Icons.manage_accounts_rounded,
-                            iconColor: const Color(0xFF2F6FED),
-                            title: 'Manage account',
-                            subtitle: session.email,
-                            onTap: () {
-                              HapticService.select();
-                              Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => const ManageAccountScreen(),
-                                ),
-                              );
-                            },
+                    Consumer(
+                      builder: (_, WidgetRef rowRef, _) {
+                        final AuthSession session = rowRef.watch(
+                          authSessionProvider,
+                        );
+                        if (!session.isSignedIn) return const SizedBox.shrink();
+                        return Padding(
+                          padding: const EdgeInsets.only(top: 20),
+                          child: SettingsSection(
+                            title: 'Account',
+                            surface: surface,
+                            borderColor: borderColor,
+                            isDark: isDark,
+                            children: [
+                              SettingsLinkRow(
+                                icon: Icons.manage_accounts_rounded,
+                                iconColor: const Color(0xFF2F6FED),
+                                title: 'Manage account',
+                                subtitle: session.email,
+                                onTap: () {
+                                  HapticService.select();
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) =>
+                                          const ManageAccountScreen(),
+                                    ),
+                                  );
+                                },
+                              ),
+                              const SettingsDivider(),
+                              SettingsLinkRow(
+                                icon: Icons.event_available_rounded,
+                                iconColor: const Color(0xFF0FA968),
+                                title: 'Google Calendar',
+                                subtitle: 'Import bookings automatically',
+                                onTap: () {
+                                  HapticService.select();
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) =>
+                                          const CalendarImportScreen(),
+                                    ),
+                                  );
+                                },
+                              ),
+                              const SettingsDivider(),
+                              SettingsLinkRow(
+                                icon: Icons.logout_rounded,
+                                iconColor: const Color(0xFFFF3B30),
+                                title: 'Sign out',
+                                onTap: () => _confirmSignOut(context, ref),
+                              ),
+                              const DeleteAccountAction(),
+                            ],
                           ),
-                          const SettingsDivider(),
-                          SettingsLinkRow(
-                            icon: Icons.event_available_rounded,
-                            iconColor: const Color(0xFF0FA968),
-                            title: 'Google Calendar',
-                            subtitle: 'Import bookings automatically',
-                            onTap: () {
-                              HapticService.select();
-                              Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => const CalendarImportScreen(),
-                                ),
-                              );
-                            },
-                          ),
-                          const SettingsDivider(),
-                          SettingsLinkRow(
-                            icon: Icons.logout_rounded,
-                            iconColor: const Color(0xFFFF3B30),
-                            title: 'Sign out',
-                            onTap: () => _confirmSignOut(context, ref),
-                          ),
-                          const DeleteAccountAction(),
-                        ],
-                      ),
-                    ],
+                        );
+                      },
+                    ),
                     const SizedBox(height: 20),
                     SettingsSection(
                       title: 'About',
@@ -471,6 +443,38 @@ Future<void> _confirmSignOut(BuildContext context, WidgetRef ref) async {
   );
   if (confirmed != true) return;
   await ref.read(authControllerProvider.notifier).signOut();
+}
+
+/// Switch row that rebuilds alone when its own preference changes.
+class _PreferenceToggleRow extends ConsumerWidget {
+  const _PreferenceToggleRow({
+    required this.icon,
+    required this.iconColor,
+    required this.title,
+    required this.provider,
+    this.subtitle,
+  });
+
+  final IconData icon;
+  final Color iconColor;
+  final String title;
+  final String? subtitle;
+  final StateNotifierProvider<PersistedBoolNotifier, bool> provider;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return SettingsToggleRow(
+      icon: icon,
+      iconColor: iconColor,
+      title: title,
+      subtitle: subtitle,
+      value: ref.watch(provider),
+      onChanged: (bool enabled) {
+        HapticService.select();
+        ref.read(provider.notifier).setEnabled(enabled);
+      },
+    );
+  }
 }
 
 /// Big translucent wordmark at the foot of Settings.

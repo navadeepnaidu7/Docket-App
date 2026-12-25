@@ -444,8 +444,6 @@ class AppTheme {
 class AppTokens {
   AppTokens._();
 
-  static const double sectionPadding = 16.0;
-
   static bool _isDark(ColorScheme scheme) =>
       scheme.brightness == Brightness.dark;
 
@@ -499,10 +497,6 @@ class AppTokens {
 
   static Color scrim(ColorScheme scheme) =>
       Colors.black.withValues(alpha: _isDark(scheme) ? 0.55 : 0.35);
-
-  static Color chipInactiveBorder(ColorScheme scheme) => _isDark(scheme)
-      ? scheme.onSurface.withValues(alpha: 0.15)
-      : scheme.onSurface.withValues(alpha: 0.15);
 
   static Color hairline(ColorScheme scheme) => _isDark(scheme)
       ? scheme.onSurface.withValues(alpha: 0.06)

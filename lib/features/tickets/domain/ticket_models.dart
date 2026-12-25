@@ -293,20 +293,6 @@ class TrainPass {
     return passengers.map((TicketPassenger p) => p.seat).join(', ');
   }
 
-  String get berthsListLabel {
-    if (passengers.length == 1) return passengers.first.berth;
-    final List<String> shortBerths = passengers.map((TicketPassenger p) {
-      final String b = p.berth;
-      if (b.toLowerCase().contains('lower')) return 'LB';
-      if (b.toLowerCase().contains('middle')) return 'MB';
-      if (b.toLowerCase().contains('upper')) return 'UB';
-      if (b.toLowerCase().contains('side lower')) return 'SL';
-      if (b.toLowerCase().contains('side upper')) return 'SU';
-      return b;
-    }).toList();
-    return shortBerths.toSet().join('/');
-  }
-
   String get coachesListLabel {
     final Set<String> uniqueCoaches = passengers
         .map((TicketPassenger p) => p.coach)

@@ -1,22 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/assets/app_assets.dart';
 import '../../../../core/haptics/haptic_service.dart';
 import '../../../../core/motion/smooth_curves.dart';
 
-import '../../application/nav_icon_style_provider.dart';
 import '../../application/nav_labels_provider.dart';
 import 'nav_bar_svg_icon.dart';
 
-class PillTabBar extends ConsumerStatefulWidget {
+class PillTabBar extends StatefulWidget {
   const PillTabBar({super.key, required this.controller});
   final TabController controller;
 
   @override
-  ConsumerState<PillTabBar> createState() => _PillTabBarState();
+  State<PillTabBar> createState() => _PillTabBarState();
 }
 
-class _PillTabBarState extends ConsumerState<PillTabBar> {
+class _PillTabBarState extends State<PillTabBar> {
   @override
   void initState() {
     super.initState();
@@ -31,29 +31,10 @@ class _PillTabBarState extends ConsumerState<PillTabBar> {
 
   void _onTabAnim() => setState(() {});
 
-  ({double w, double h}) _idsIconSize(bool showLabels, bool isVertical) {
-    return (
-      w: showLabels ? (isVertical ? 38.0 : 42.0) : (isVertical ? 48.0 : 52.0),
-      h: showLabels ? (isVertical ? 38.0 : 36.0) : (isVertical ? 48.0 : 44.0),
-    );
-  }
-
-  ({double w, double h}) _passesIconSize(bool showLabels, bool isVertical) {
-    return (
-      w: showLabels ? (isVertical ? 36.0 : 38.0) : (isVertical ? 44.0 : 46.0),
-      h: showLabels ? (isVertical ? 36.0 : 32.0) : (isVertical ? 44.0 : 38.0),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final double t = (widget.controller.animation!.value).clamp(0.0, 1.0);
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
-    final NavIconStyleConfig iconStyles = ref.watch(navIconStylesProvider);
-    final NavTabIconAssets idsAssets = navIdsAssetsFor(iconStyles.ids);
-    final NavTabIconAssets passesAssets = navPassesAssetsFor(iconStyles.passes);
-    final bool idsVertical = iconStyles.ids == NavIconStyle.vertical;
-    final bool passesVertical = iconStyles.passes == NavIconStyle.vertical;
 
     return Container(
       // 7% narrower than the original 250. Kept even so the active-tab
@@ -96,17 +77,13 @@ class _PillTabBarState extends ConsumerState<PillTabBar> {
                       inactiveColor,
                       showLabels,
                     ) {
-                      final ({double w, double h}) size = _idsIconSize(
-                        showLabels,
-                        idsVertical,
-                      );
                       return NavBarSvgIcon(
-                        filledAsset: idsAssets.filled,
-                        unfilledAsset: idsAssets.unfilled,
+                        filledAsset: AppAssets.navIdsFilled,
+                        unfilledAsset: AppAssets.navIdsUnfilled,
                         activeColor: activeColor,
                         inactiveColor: inactiveColor,
-                        width: size.w,
-                        height: size.h,
+                        width: showLabels ? 42 : 52,
+                        height: showLabels ? 36 : 44,
                         progress: progress,
                       );
                     },
@@ -124,19 +101,15 @@ class _PillTabBarState extends ConsumerState<PillTabBar> {
                       inactiveColor,
                       showLabels,
                     ) {
-                      final ({double w, double h}) size = _passesIconSize(
-                        showLabels,
-                        passesVertical,
-                      );
                       return NavBarSvgIcon(
-                        filledAsset: passesAssets.filled,
-                        unfilledAsset: passesAssets.unfilled,
+                        filledAsset: AppAssets.navPassesFilled,
+                        unfilledAsset: AppAssets.navPassesUnfilled,
                         activeColor: activeColor,
                         inactiveColor: inactiveColor,
-                        width: size.w,
-                        height: size.h,
+                        width: showLabels ? 36 : 44,
+                        height: showLabels ? 36 : 44,
                         progress: progress,
-                        offsetX: passesVertical ? 3.5 : 2.0,
+                        offsetX: 3.5,
                       );
                     },
                 index: 1,

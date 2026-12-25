@@ -1,5 +1,5 @@
 import 'dart:math' as math;
-import 'dart:ui' show lerpDouble;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
@@ -90,8 +90,24 @@ class _TrashBasketPainter extends CustomPainter {
     canvas.scale(size.width / 220, size.height / 164);
     final double t = motion.value;
     final double lift = 1 - _ramp(t, 0.16, 0.40) + _ramp(t, 0.66, 0.90);
-    final Color rim = _tint(_teal);
+    canvas.drawPicture(_basketBack);
+    _paintDocument(canvas, lift);
+    canvas.drawPicture(_basketFront);
+    canvas.restore();
+  }
 
+  // Only the document moves, so everything else is recorded once and replayed.
+  late final ui.Picture _basketBack = _record(_paintBasketBack);
+  late final ui.Picture _documentFace = _record(_paintDocumentFace);
+  late final ui.Picture _basketFront = _record(_paintBasketFront);
+
+  static ui.Picture _record(void Function(Canvas canvas) paint) {
+    final ui.PictureRecorder recorder = ui.PictureRecorder();
+    paint(Canvas(recorder));
+    return recorder.endRecording();
+  }
+
+  void _paintBasketBack(Canvas canvas) {
     // A soft contact shadow grounds the basket without a surrounding glow.
     canvas.drawOval(
       const Rect.fromLTWH(69, 150, 94, 10),
@@ -132,13 +148,14 @@ class _TrashBasketPainter extends CustomPainter {
       math.pi,
       false,
       Paint()
-        ..color = rim.withValues(alpha: _dark ? 0.40 : 0.28)
+        ..color = _tint(_teal).withValues(alpha: _dark ? 0.40 : 0.28)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.2,
     );
+  }
 
-    _paintDocument(canvas, lift);
-
+  void _paintBasketFront(Canvas canvas) {
+    final Color rim = _tint(_teal);
     // Tapered sides and recessed ribs make this a basket, rather than a tray.
     final Path front = Path()
       ..moveTo(51, 85)
@@ -190,29 +207,34 @@ class _TrashBasketPainter extends CustomPainter {
           ..strokeCap = StrokeCap.round,
       );
     }
-    canvas.restore();
   }
 
   void _paintDocument(Canvas canvas, double lift) {
     canvas.save();
-    canvas.translate(116, lerpDouble(104, 77, lift)!);
-    canvas.rotate(lerpDouble(-0.10, -0.16, lift)!);
-    const Rect bounds = Rect.fromLTWH(-46, -62, 92, 62);
-    final RRect card = RRect.fromRectAndRadius(
-      bounds,
-      const Radius.circular(9),
-    );
-    final Color tint = _tint(_blue);
+    canvas.translate(116, ui.lerpDouble(104, 77, lift)!);
+    canvas.rotate(ui.lerpDouble(-0.10, -0.16, lift)!);
     canvas.drawRRect(
-      card.shift(const Offset(0, 4)),
+      _documentShape.shift(const Offset(0, 4)),
       Paint()
         ..color = (_dark ? Colors.black : _blue).withValues(
           alpha: _dark ? 0.20 : 0.10,
         )
         ..maskFilter = MaskFilter.blur(BlurStyle.normal, 4 + 3 * lift),
     );
+    canvas.drawPicture(_documentFace);
+    canvas.restore();
+  }
+
+  static const Rect _documentBounds = Rect.fromLTWH(-46, -62, 92, 62);
+  static final RRect _documentShape = RRect.fromRectAndRadius(
+    _documentBounds,
+    const Radius.circular(9),
+  );
+
+  void _paintDocumentFace(Canvas canvas) {
+    final Color tint = _tint(_blue);
     canvas.drawRRect(
-      card,
+      _documentShape,
       Paint()
         ..shader = LinearGradient(
           begin: Alignment.topLeft,
@@ -221,10 +243,10 @@ class _TrashBasketPainter extends CustomPainter {
             _surface(_blue, _dark ? 0.37 : 0.16),
             _surface(_blue, _dark ? 0.18 : 0.05),
           ],
-        ).createShader(bounds),
+        ).createShader(_documentBounds),
     );
     canvas.drawRRect(
-      card,
+      _documentShape,
       Paint()
         ..color = tint.withValues(alpha: _dark ? 0.62 : 0.28)
         ..style = PaintingStyle.stroke
@@ -253,7 +275,6 @@ class _TrashBasketPainter extends CustomPainter {
       1.75,
       mark.withValues(alpha: _dark ? 0.54 : 0.28),
     );
-    canvas.restore();
   }
 
   @override

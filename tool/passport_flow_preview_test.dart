@@ -35,7 +35,7 @@ void main() {
         FontWeight.w700,
       ]) {
         GoogleFonts.geist(fontWeight: w);
-        GoogleFonts.inter(fontWeight: w);
+        if (w != FontWeight.w400) GoogleFonts.inter(fontWeight: w);
         GoogleFonts.robotoMono(fontWeight: w);
       }
       await GoogleFonts.pendingFonts();

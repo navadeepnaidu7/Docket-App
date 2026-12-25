@@ -120,7 +120,4 @@ class NfcFailure {
 
   /// True when the flow should handle this without showing anything.
   bool get isSilent => code == 'CANCELLED';
-
-  /// True when retrying is worth doing with `<`-padded document number.
-  bool get shouldTryPaddedNumber => code == 'BAC_FAILED';
 }

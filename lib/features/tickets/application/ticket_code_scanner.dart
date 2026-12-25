@@ -20,8 +20,9 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:google_mlkit_barcode_scanning/google_mlkit_barcode_scanning.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:pdfx/pdfx.dart';
+import 'package:pdfrx/pdfrx.dart';
 
+import '../../ids/application/id_media_service.dart';
 import '../domain/bcbp.dart';
 import '../domain/pass_code.dart';
 
@@ -269,11 +270,14 @@ class TicketCodeScanner {
     PdfDocument? doc;
     final List<List<TicketCodeCandidate>> pages = <List<TicketCodeCandidate>>[];
     try {
+      await pdfrxFlutterInitialize();
       doc = await PdfDocument.openFile(file.path);
       bool boarding = false;
-      for (int i = 1; i <= doc.pagesCount; i++) {
+      for (int i = 1; i <= doc.pages.length; i++) {
         if (i > (boarding ? _maxBoardingPassPages : _maxPdfPages)) break;
-        final List<TicketCodeCandidate> page = await _scanPdfPage(doc, i);
+        final List<TicketCodeCandidate> page = await _scanPdfPage(
+          doc.pages[i - 1],
+        );
         pages.add(page);
         boarding =
             boarding ||
@@ -282,45 +286,38 @@ class TicketCodeScanner {
       }
       return pages;
     } finally {
-      await doc?.close();
+      await doc?.dispose();
     }
   }
 
-  Future<List<TicketCodeCandidate>> _scanPdfPage(
-    PdfDocument doc,
-    int pageNumber,
-  ) async {
-    PdfPage? page;
+  Future<List<TicketCodeCandidate>> _scanPdfPage(PdfPage page) async {
     File? rendered;
     try {
-      page = await doc.getPage(pageNumber);
       final double longEdge = math.max(page.width, page.height);
-      final double scale = longEdge <= 0
-          ? 1.0
-          : (_pdfTargetLongEdge / longEdge).clamp(1.0, _pdfMaxScale);
+      if (page.width <= 0 || page.height <= 0) {
+        return const <TicketCodeCandidate>[];
+      }
+      final double scale = (_pdfTargetLongEdge / longEdge).clamp(
+        1.0,
+        _pdfMaxScale,
+      );
 
       // PNG, not JPEG: a dense symbol's modules are one pixel wide at this
       // scale and JPEG's ringing around that much hard black-white edge is
       // exactly what stops a decode.
-      final PdfPageImage? image = await page.render(
-        width: page.width * scale,
-        height: page.height * scale,
-        format: PdfPageImageFormat.png,
+      final Uint8List bytes = await rasterIdPage(
+        page,
+        longEdge: (longEdge * scale).round(),
       );
-      final Uint8List? bytes = image?.bytes;
-      if (bytes == null || bytes.isEmpty) {
-        return const <TicketCodeCandidate>[];
-      }
 
       final Directory dir = await getTemporaryDirectory();
       rendered = File(
         '${dir.path}${Platform.pathSeparator}'
-        'docket_code_scan_${DateTime.now().microsecondsSinceEpoch}_$pageNumber.png',
+        'docket_code_scan_${DateTime.now().microsecondsSinceEpoch}_${page.pageNumber}.png',
       );
       await rendered.writeAsBytes(bytes, flush: true);
       return await _candidatesIn(rendered.path);
     } finally {
-      await page?.close();
       if (rendered != null) {
         try {
           if (rendered.existsSync()) await rendered.delete();

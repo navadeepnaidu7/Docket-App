@@ -1,5 +1,6 @@
 import 'package:timezone/timezone.dart' as tz;
 
+import '../../../core/hash/fnv1a.dart';
 import '../../tickets/domain/pass_catalog.dart';
 import '../../tickets/domain/pass_display.dart';
 import '../../tickets/domain/pass_status.dart';
@@ -7,34 +8,14 @@ import '../../tickets/domain/flight_pass_models.dart';
 import '../../tickets/domain/train_booking_state.dart';
 import 'notification_preferences.dart';
 
-/// FNV-1a, independent of Dart's process-specific String.hashCode.
-int notificationId(String identity) {
-  var hash = 0x811c9dc5;
-  final int len = identity.length;
-  for (var i = 0; i < len; i++) {
-    hash = ((hash ^ identity.codeUnitAt(i)) * 0x01000193) & 0xffffffff;
-  }
-  return hash & 0x7fffffff;
-}
+/// Stable across processes, and masked to Android's positive 31-bit id range.
+int notificationId(String identity) => fnv1a32(identity) & 0x7fffffff;
 
-/// FNV-1a state after hashing `'reminder:'`.
-final int _reminderPrefixHash = () {
-  var hash = 0x811c9dc5;
-  const prefix = 'reminder:';
-  for (var i = 0; i < prefix.length; i++) {
-    hash = ((hash ^ prefix.codeUnitAt(i)) * 0x01000193) & 0xffffffff;
-  }
-  return hash;
-}();
+final int _reminderPrefixHash = fnv1a32('reminder:');
 
-int _reminderNotificationId(String firstId) {
-  var hash = _reminderPrefixHash;
-  final int len = firstId.length;
-  for (var i = 0; i < len; i++) {
-    hash = ((hash ^ firstId.codeUnitAt(i)) * 0x01000193) & 0xffffffff;
-  }
-  return hash & 0x7fffffff;
-}
+/// `notificationId('reminder:$firstId')` without building the string.
+int _reminderNotificationId(String firstId) =>
+    fnv1a32(firstId, seed: _reminderPrefixHash) & 0x7fffffff;
 
 final RegExp _clockRe = RegExp(
   r'^(\d{1,2}):(\d{2})\s*(AM|PM)?$',

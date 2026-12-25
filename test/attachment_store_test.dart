@@ -1,7 +1,9 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:docket/core/storage/attachment_store.dart';
+import 'package:docket/core/storage/card_scan_store.dart';
 import 'package:docket/features/ids/domain/id_attachment.dart';
 import 'package:docket/features/ids/domain/id_document.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -10,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 class FakeSecureStorage extends Fake implements FlutterSecureStorage {
   final Map<String, String> _storage = {};
   bool shouldThrowOnRead = false;
+  bool shouldThrowOnWrite = false;
 
   @override
   Future<String?> read({
@@ -38,6 +41,7 @@ class FakeSecureStorage extends Fake implements FlutterSecureStorage {
     AppleOptions? mOptions,
     WindowsOptions? wOptions,
   }) async {
+    if (shouldThrowOnWrite) throw Exception('KeyStore storage write failure');
     if (value == null) {
       _storage.remove(key);
     } else {
@@ -363,6 +367,129 @@ void main() {
         throwsA(isA<StateError>()),
       );
       expect(await fakeStorage.read(key: 'attachment_key_v1'), isNull);
+    });
+
+    Future<IdAttachment> saveBytes(String docId, List<int> bytes) async {
+      final source = File(_join(tempDir.path, 'source.bin'));
+      await source.writeAsBytes(bytes);
+      return store.save(
+        docId: docId,
+        file: source,
+        kind: IdAttachmentKind.image,
+      );
+    }
+
+    test('interlock: an undecodable key is refused, not replaced', () async {
+      await fakeStorage.write(key: 'attachment_key_v1', value: 'not base64!');
+      await expectLater(saveBytes('doc', [1]), throwsStateError);
+      expect(await fakeStorage.read(key: 'attachment_key_v1'), 'not base64!');
+    });
+
+    test('interlock: a failed key write refuses later saves', () async {
+      fakeStorage.shouldThrowOnWrite = true;
+      await expectLater(saveBytes('doc', [1]), throwsStateError);
+      fakeStorage.shouldThrowOnWrite = false;
+      await expectLater(saveBytes('doc', [1]), throwsStateError);
+      expect(await fakeStorage.read(key: 'attachment_key_v1'), isNull);
+    });
+
+    test('interlock: a directory that cannot be listed is populated', () async {
+      // A file where the folder belongs makes listing throw.
+      await File(_join(tempDir.path, 'id_attachments')).writeAsBytes([1]);
+      await expectLater(saveBytes('doc', [1]), throwsStateError);
+      expect(await fakeStorage.read(key: 'attachment_key_v1'), isNull);
+    });
+
+    test('interlock: a failed key read also blocks writes', () async {
+      final saved = await saveBytes('doc', [1, 2, 3]);
+      AttachmentStore.resetKeyStateForTest();
+      fakeStorage.shouldThrowOnRead = true;
+      await expectLater(store.resolveBytes('doc', saved), throwsStateError);
+      fakeStorage.shouldThrowOnRead = false;
+      await expectLater(saveBytes('doc', [4]), throwsStateError);
+    });
+
+    test('an unreadable attachment key leaves card scans working', () async {
+      CardScanStore.resetKeyStateForTest();
+      addTearDown(CardScanStore.resetKeyStateForTest);
+      fakeStorage.shouldThrowOnRead = true;
+      await expectLater(saveBytes('doc', [1]), throwsStateError);
+      fakeStorage.shouldThrowOnRead = false;
+
+      final cards = CardScanStore(baseDir: tempDir, storage: fakeStorage);
+      final scan = await cards.save(
+        cardId: 'card',
+        side: 'front',
+        file: File(_join(tempDir.path, 'source.bin')),
+      );
+      expect(await cards.read(cardId: 'card', scan: scan), [1]);
+      expect(cards.keyUnreadable, isFalse);
+    });
+
+    test('a failed save does not block the ones queued behind it', () async {
+      final missing = store.save(
+        docId: 'doc',
+        file: File(_join(tempDir.path, 'missing.jpg')),
+        kind: IdAttachmentKind.image,
+      );
+      final next = saveBytes('doc', [5]);
+      await expectLater(missing, throwsA(isA<FileSystemException>()));
+      expect(await store.resolveBytes('doc', await next), [5]);
+    });
+
+    test('files are nonce, ciphertext and tag, with no temp left', () async {
+      final saved = await saveBytes('doc', [1, 2, 3]);
+      final folder = Directory(_join(tempDir.path, 'id_attachments', 'doc'));
+      final file = await folder.list().single as File;
+      expect(file.path, endsWith(saved.fileName));
+      expect(await file.length(), 12 + 3 + 16);
+    });
+
+    test('decrypts a file written in the shipped layout', () async {
+      // AES-256-GCM test case 14 from the GCM specification: zero key, zero
+      // nonce, sixteen zero bytes.
+      await fakeStorage.write(
+        key: 'attachment_key_v1',
+        value: base64Encode(Uint8List(32)),
+      );
+      final file = File(
+        _join(tempDir.path, 'id_attachments', 'doc', 'known.enc'),
+      );
+      await file.create(recursive: true);
+      const hex =
+          'cea7403d4d606b6e074ec5d3baf39d18'
+          'd0d1c8a799996bf0265b98b5d48ab919';
+      await file.writeAsBytes([
+        ...Uint8List(12),
+        for (var i = 0; i < hex.length; i += 2)
+          int.parse(hex.substring(i, i + 2), radix: 16),
+      ]);
+      final known = IdAttachment(
+        id: 'known',
+        kind: IdAttachmentKind.image,
+        fileName: 'known.enc',
+        sizeBytes: 16,
+      );
+      expect(await store.resolveBytes('doc', known), Uint8List(16));
+    });
+
+    test('sweep clears an interrupted write beside a live file', () async {
+      final saved = await saveBytes('doc', [1, 2, 3]);
+      final temp = File(
+        _join(tempDir.path, 'id_attachments', 'doc', '${saved.fileName}.tmp'),
+      );
+      await temp.writeAsBytes([9]);
+      await store.sweepOrphans([
+        IdDocument(
+          id: 'doc',
+          type: IdDocumentType.pan,
+          holderName: 'Alice',
+          documentNumber: 'ABCD1234',
+          attachments: [saved],
+        ),
+      ]);
+      expect(await temp.exists(), isFalse);
+      expect(await store.resolveBytes('doc', saved), [1, 2, 3]);
     });
   });
 }

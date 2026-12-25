@@ -56,10 +56,6 @@ class DeckGeometry {
   /// Slight scale-up on the way out, so it reads as lifting off the deck.
   final double exitLift;
 
-  /// Furthest a card can ever sit from the centre. The geometric series
-  /// converges here; nothing is drawn past it.
-  double get maxSpread => spread / (1 - falloff);
-
   DeckSlot slotFor(double distance) {
     if (distance >= 0) {
       return DeckSlot(

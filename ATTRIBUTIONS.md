@@ -74,26 +74,18 @@ originals; keep them that way and compose effects around them
 The Ashoka emblem depicted within the artwork is the State Emblem of India; its
 use here is depictive, as part of a rendering of a passport cover.
 
-## Pass category icons — ISC
+## Interface icons — ISC
 
-The legacy pass line glyphs (`assets/passes/icons/`) are from
-[Lucide](https://lucide.dev), **modified**: `stroke-width` is reduced from
-Lucide's default `2` to `1.5`. At the ~95pt tile these render into, the stock
-weight read as chunky rather than as the thin line set the design calls for.
-No geometry was changed. ISC permits modification; the notice below still
-applies.
+The interface glyphs in `assets/icons/` are from [Lucide](https://lucide.dev)
+1.31.0, **modified**: `stroke-width` is reduced from Lucide's default `2` to
+`1.5`. No geometry was changed. ISC permits modification; the notice below
+still applies.
 
 Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of
 Feather (MIT). All other copyright (c) for Lucide are held by Lucide Contributors
 2022, under the [ISC License](https://github.com/lucide-icons/lucide/blob/main/LICENSE).
 
-Files: `train-front`, `bus`, `plane`, `ticket`, `calendar-days`, `ellipsis`,
-`camera`, `file-text`, `hash`.
-
-The interface glyphs in `assets/icons/` come from the same Lucide release
-(1.31.0) with the same single modification (`stroke-width` 2 to 1.5), so they
-match the pass icons' weight. Files: `trash-2`, `undo-2`, `plus`,
-`grip-vertical`, `house`.
+Files: `trash-2`, `undo-2`, `plus`, `house`.
 
 ISC is permissive: use, copy, modify and distribute freely, provided the
 copyright and permission notice travel with the work. That notice is registered
@@ -134,20 +126,20 @@ in `tool/design_src/archive_covers/sources.json`.
   a short settling tail: the hand eases to rest and its motion lines fade out.
   Bundled for offline playback; attribution also appears in the in-app licences.
 
-- `assets/fonts/` — Inter, Roboto Mono, Noto Sans Devanagari, Geist, and
-  Instrument Serif, unmodified Google Fonts binaries under the SIL Open Font
+- `assets/fonts/` — Inter, Roboto Mono, Noto Sans Devanagari, and Geist,
+  unmodified Google Fonts binaries under the SIL Open Font
   License 1.1. Each family's copyright and licence ship as `*-OFL.txt` and are
   registered in the in-app licence page. `manifest.json` records the pinned
   Google Fonts download URLs, byte lengths and SHA-256 digests. Reproduce with
   `tool/bundle_fonts.py` using the pinned `google_fonts` package directory.
 
-- `assets/branding/`, `assets/navbar/`, `assets/wallet/passport/emblems/`,
+- `assets/navbar/`, `assets/wallet/passport/emblems/`,
   `assets/wallet/aadhaar/` — Docket's own artwork, rasterized from masters in
   `tool/design_src/`.
 - `assets/auth/google/` — Google Sign-In branding, used per Google's branding
   guidelines with the official filenames unchanged.
-- `assets/passes/bookmyshow*.svg`, `assets/passes/district-logo.svg`,
-  `assets/passes/zomato.svg` — third-party brand marks, used nominatively to
+- `assets/passes/bookmyshow*.svg`, `assets/passes/district-logo.svg` —
+  third-party brand marks, used nominatively to
   identify the source of a pass.
 - `assets/onboarding/brands/` — one-colour silhouettes of the
   [Emirates](https://commons.wikimedia.org/wiki/File:Emirates_logo.svg) and

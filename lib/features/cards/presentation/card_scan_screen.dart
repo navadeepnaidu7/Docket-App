@@ -7,7 +7,6 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:permission_handler/permission_handler.dart';
 
 import '../../../core/haptics/haptic_service.dart';
 import '../../../core/motion/studio_page_route.dart';
@@ -15,16 +14,16 @@ import '../../../core/scanning/live_frame_reader.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/widgets/scan_morph/scan_morph_shaders.dart';
 import '../../../shared/widgets/scan_morph/scan_morph_stage.dart';
+import '../../../shared/widgets/scanner/scanner_camera.dart';
 import '../../../shared/widgets/scanner/scanner_card_bloom.dart';
 import '../../../shared/widgets/scanner/scanner_chrome.dart';
 import '../../../shared/widgets/scanner/scanner_cropper.dart';
+import '../../../shared/widgets/scanner/scanner_message_view.dart';
 import '../application/card_scan_service.dart';
 import '../domain/card_scan_text.dart';
 import 'card_review_screen.dart';
 
 enum _Side { front, back }
-
-enum _ScanState { permission, scanning, error }
 
 /// Two photos, then the review. Nothing is saved from the shutter.
 ///
@@ -41,15 +40,11 @@ class CardScanScreen extends StatefulWidget {
 }
 
 class _CardScanScreenState extends State<CardScanScreen>
-    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
-  CameraController? _controller;
-  _ScanState _state = _ScanState.scanning;
+    with
+        WidgetsBindingObserver,
+        SingleTickerProviderStateMixin,
+        ScannerCamera<CardScanScreen> {
   _Side _side = _Side.front;
-  bool _capturing = false;
-  bool _pickingMedia = false;
-  bool _torchOn = false;
-  bool _torchSupported = true;
-  String _errorMessage = '';
   String? _frontPath;
   String? _backPath;
   CardScanFields _frontFields = CardScanFields.empty;
@@ -74,133 +69,53 @@ class _CardScanScreenState extends State<CardScanScreen>
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     _bloomCtrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 680),
     );
     unawaited(ScanMorphShaders.warmUp());
-    unawaited(_requestPermissionAndInit());
+    unawaited(requestPermissionAndInit());
   }
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    unawaited(_setTorch(false));
-    unawaited(_reader?.stop());
-    _controller?.dispose();
     _bloomCardImage?.dispose();
     _bloomCtrl.dispose();
-    unawaited(_deleteQuiet(_frontPath));
-    unawaited(_deleteQuiet(_backPath));
+    unawaited(deleteScanFile(_frontPath));
+    unawaited(deleteScanFile(_backPath));
     super.dispose();
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    final CameraController? controller = _controller;
-    if (controller == null || !controller.value.isInitialized) return;
-    if (state == AppLifecycleState.inactive ||
-        state == AppLifecycleState.paused) {
-      unawaited(_setTorch(false));
-      unawaited(_reader?.stop());
-      controller.pausePreview();
-    } else if (state == AppLifecycleState.resumed) {
-      controller.resumePreview();
-      if (_state == _ScanState.scanning && !_capturing && !_pickingMedia) {
-        unawaited(_startReading());
-      }
-    }
-  }
+  ImageFormatGroup get frameFormat => liveFrameFormat;
 
-  Future<void> _requestPermissionAndInit() async {
-    final PermissionStatus status = await Permission.camera.request();
-    if (!mounted) return;
-    if (status.isGranted) {
-      await _initCamera();
-    } else {
-      setState(() => _state = _ScanState.permission);
-    }
-  }
+  @override
+  String cameraFailureMessage(Object error) => 'The camera could not start.';
 
-  Future<void> _initCamera() async {
-    final List<CameraDescription> cameras = await availableCameras();
-    if (!mounted) return;
-    if (cameras.isEmpty) {
-      setState(() {
-        _state = _ScanState.error;
-        _errorMessage = 'No camera found on this device.';
-      });
-      return;
-    }
-    final CameraDescription back = cameras.firstWhere(
-      (CameraDescription camera) =>
-          camera.lensDirection == CameraLensDirection.back,
-      orElse: () => cameras.first,
-    );
-    final CameraController controller = CameraController(
-      back,
-      ResolutionPreset.high,
-      enableAudio: false,
-      imageFormatGroup: liveFrameFormat,
-    );
-    _controller = controller;
-    _reader = LiveFrameReader(controller: controller, onFrame: _readFrame);
-    try {
-      await controller.initialize();
-      if (!mounted) return;
-      setState(() => _state = _ScanState.scanning);
-      await _startReading();
-    } catch (_) {
-      if (mounted) {
-        setState(() {
-          _state = _ScanState.error;
-          _errorMessage = 'The camera could not start.';
-        });
-      }
-    }
-  }
+  @override
+  void onCameraCreated(CameraController camera) =>
+      _reader = LiveFrameReader(controller: camera, onFrame: _readFrame);
 
   CardScanConsensus get _votes =>
       _side == _Side.front ? _frontVotes : _backVotes;
 
-  Future<void> _startReading() async {
+  @override
+  Future<void> startReading() async {
     _sideStartedAt = DateTime.now();
     await _reader?.start();
   }
 
-  Future<void> _setTorch(bool on) async {
-    final CameraController? controller = _controller;
-    if (controller == null || !controller.value.isInitialized) return;
-    if (!_torchSupported && on) return;
-    try {
-      await controller.setFlashMode(on ? FlashMode.torch : FlashMode.off);
-      if (mounted && _torchOn != on) {
-        setState(() => _torchOn = on);
-      }
-    } catch (_) {
-      if (mounted) {
-        setState(() {
-          _torchOn = false;
-          if (on) _torchSupported = false;
-        });
-      }
-    }
-  }
-
-  Future<void> _toggleTorch() async {
-    HapticService.select();
-    await _setTorch(!_torchOn);
-  }
+  @override
+  Future<void> stopReading() async => _reader?.stop();
 
   Future<void> _readFrame(LiveFrame frame) async {
-    if (_state != _ScanState.scanning || _capturing || _pickingMedia) return;
+    if (phase != ScanPhase.scanning || capturing || pickingMedia) return;
     final _Side side = _side;
     final CardScanFields fields = await CardScanService.readFrame(
       frame,
       _region,
     );
-    if (!mounted || side != _side || _capturing || _pickingMedia) return;
+    if (!mounted || side != _side || capturing || pickingMedia) return;
     if (side == _Side.back) {
       if (DateTime.now().difference(_sideStartedAt) < _flipGrace) return;
       // The front's own number seen again means the card has not been
@@ -229,16 +144,16 @@ class _CardScanScreenState extends State<CardScanScreen>
   }
 
   Future<void> _capture() async {
-    final CameraController? controller = _controller;
-    if (_capturing ||
-        _pickingMedia ||
+    final CameraController? controller = camera;
+    if (capturing ||
+        pickingMedia ||
         controller == null ||
         !controller.value.isInitialized) {
       return;
     }
     final Size screenSize = MediaQuery.sizeOf(context);
     final bool reduceMotion = MediaQuery.disableAnimationsOf(context);
-    _capturing = true;
+    capturing = true;
     HapticService.impact();
     setState(() {
       _locked = true;
@@ -249,7 +164,7 @@ class _CardScanScreenState extends State<CardScanScreen>
     String? cardPath;
     ui.Image? croppedImage;
     try {
-      await _reader?.stop();
+      await stopReading();
       final XFile shot = await controller.takePicture();
       rawShotPath = shot.path;
 
@@ -264,8 +179,8 @@ class _CardScanScreenState extends State<CardScanScreen>
       );
       if (!mounted) {
         cropped?.image.dispose();
-        await _deleteQuiet(cropped?.tempPath);
-        await _deleteQuiet(rawShotPath);
+        await deleteScanFile(cropped?.tempPath);
+        await deleteScanFile(rawShotPath);
         return;
       }
 
@@ -275,7 +190,7 @@ class _CardScanScreenState extends State<CardScanScreen>
         croppedImage = cropped.image;
         resolvedPath = croppedTempPath;
         cardPath = resolvedPath;
-        unawaited(_deleteQuiet(rawShotPath));
+        unawaited(deleteScanFile(rawShotPath));
         rawShotPath = null;
       } else {
         cropped?.image.dispose();
@@ -295,43 +210,43 @@ class _CardScanScreenState extends State<CardScanScreen>
       cardPath = null;
     } catch (_) {
       croppedImage?.dispose();
-      await _deleteQuiet(rawShotPath);
-      await _deleteQuiet(cardPath);
+      await deleteScanFile(rawShotPath);
+      await deleteScanFile(cardPath);
       if (mounted) {
         _resetBloom();
         setState(() {
-          _state = _ScanState.error;
-          _errorMessage = 'The photo did not take. Try again.';
+          phase = ScanPhase.error;
+          errorMessage = 'The photo did not take. Try again.';
           _locked = false;
           _liveAura = 0.0;
         });
       }
     } finally {
-      _capturing = false;
+      capturing = false;
     }
   }
 
   Future<void> _pickFromGallery() async {
-    if (_capturing || _pickingMedia) return;
+    if (capturing || pickingMedia) return;
     final bool reduceMotion = MediaQuery.disableAnimationsOf(context);
-    _pickingMedia = true;
+    pickingMedia = true;
     setState(() {});
 
     String? tempCopy;
     ui.Image? previewImage;
     try {
-      await _setTorch(false);
-      await _reader?.stop();
+      await setTorch(false);
+      await stopReading();
       final XFile? picked = await ImagePicker().pickImage(
         source: ImageSource.gallery,
       );
       if (!mounted) return;
       if (picked == null) {
-        if (_state == _ScanState.scanning) unawaited(_startReading());
+        if (phase == ScanPhase.scanning) unawaited(startReading());
         return;
       }
 
-      _capturing = true;
+      capturing = true;
       HapticService.impact();
       tempCopy = await copyPickedImageToTemp(
         picked.path,
@@ -341,7 +256,7 @@ class _CardScanScreenState extends State<CardScanScreen>
       previewImage = await decodeImageFromList(bytes);
       if (!mounted) {
         previewImage.dispose();
-        await _deleteQuiet(tempCopy);
+        await deleteScanFile(tempCopy);
         return;
       }
 
@@ -354,19 +269,19 @@ class _CardScanScreenState extends State<CardScanScreen>
       tempCopy = null;
     } catch (_) {
       previewImage?.dispose();
-      await _deleteQuiet(tempCopy);
+      await deleteScanFile(tempCopy);
       if (mounted) {
         _resetBloom();
         setState(() {
-          _state = _ScanState.error;
-          _errorMessage = 'Could not read that photo. Try another one.';
+          phase = ScanPhase.error;
+          errorMessage = 'Could not read that photo. Try another one.';
           _locked = false;
           _liveAura = 0.0;
         });
       }
     } finally {
-      _capturing = false;
-      _pickingMedia = false;
+      capturing = false;
+      pickingMedia = false;
       if (mounted) setState(() {});
     }
   }
@@ -401,7 +316,7 @@ class _CardScanScreenState extends State<CardScanScreen>
 
     final CardScanFields still = await ocrFuture;
     if (!mounted) {
-      await _deleteQuiet(cardPath);
+      await deleteScanFile(cardPath);
       return;
     }
 
@@ -412,7 +327,7 @@ class _CardScanScreenState extends State<CardScanScreen>
       final String? previous = _frontPath;
       _frontPath = cardPath;
       _frontFields = fields;
-      await _deleteQuiet(previous);
+      await deleteScanFile(previous);
       if (!mounted) return;
 
       HapticService.select();
@@ -433,12 +348,12 @@ class _CardScanScreenState extends State<CardScanScreen>
       }
       if (!mounted) return;
       _resetBloom();
-      await _startReading();
+      await startReading();
     } else {
       final String? previous = _backPath;
       _backPath = cardPath;
       _backFields = fields;
-      await _deleteQuiet(previous);
+      await deleteScanFile(previous);
       if (!mounted) return;
 
       if (!reduceMotion && _bloomCardImage != null) {
@@ -464,14 +379,14 @@ class _CardScanScreenState extends State<CardScanScreen>
   }
 
   Future<void> _openReview({bool includeBack = true}) async {
-    await _setTorch(false);
-    await _reader?.stop();
+    await setTorch(false);
+    await stopReading();
     final CardScanFields merged = mergeCardScans(
       _frontFields,
       includeBack ? _backFields : CardScanFields.empty,
     );
     try {
-      await _controller?.pausePreview();
+      await camera?.pausePreview();
     } catch (_) {}
     if (!mounted) return;
     final Widget review = CardReviewScreen(
@@ -505,9 +420,9 @@ class _CardScanScreenState extends State<CardScanScreen>
     if (!mounted) return;
     _resetBloom();
     try {
-      await _controller?.resumePreview();
+      await camera?.resumePreview();
     } catch (_) {}
-    if (mounted && _state == _ScanState.scanning) {
+    if (mounted && phase == ScanPhase.scanning) {
       setState(() {
         _locked = false;
         _liveAura = 0.0;
@@ -515,7 +430,7 @@ class _CardScanScreenState extends State<CardScanScreen>
       // Back from the review: read this side afresh rather than firing
       // again on the votes that just opened it.
       _votes.clear();
-      await _startReading();
+      await startReading();
     }
   }
 
@@ -532,7 +447,7 @@ class _CardScanScreenState extends State<CardScanScreen>
   }
 
   void _back() {
-    if (_capturing) return;
+    if (capturing) return;
     if (_side == _Side.back) {
       _toFront();
       return;
@@ -540,30 +455,22 @@ class _CardScanScreenState extends State<CardScanScreen>
     Navigator.of(context).pop();
   }
 
-  Future<void> _deleteQuiet(String? path) async {
-    if (path == null) return;
-    try {
-      final File file = File(path);
-      if (await file.exists()) await file.delete();
-    } catch (_) {}
-  }
-
   @override
   Widget build(BuildContext context) {
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: AppTheme.systemOverlayStyleFor(brightness: Brightness.dark),
       child: PopScope(
-        canPop: _side == _Side.front && !_capturing,
+        canPop: _side == _Side.front && !capturing,
         onPopInvokedWithResult: (bool didPop, _) {
-          if (didPop || _capturing) return;
+          if (didPop || capturing) return;
           if (_side == _Side.back) _toFront();
         },
         child: Scaffold(
           backgroundColor: Colors.black,
-          body: switch (_state) {
-            _ScanState.permission => _permission(),
-            _ScanState.scanning => _scanning(),
-            _ScanState.error => _error(),
+          body: switch (phase) {
+            ScanPhase.permission => _permission(),
+            ScanPhase.scanning || ScanPhase.morphing => _scanning(),
+            ScanPhase.error => _error(),
           },
         ),
       ),
@@ -571,7 +478,7 @@ class _CardScanScreenState extends State<CardScanScreen>
   }
 
   Widget _scanning() {
-    final CameraController? controller = _controller;
+    final CameraController? controller = camera;
     if (controller == null || !controller.value.isInitialized) {
       return const Center(
         child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
@@ -641,14 +548,14 @@ class _CardScanScreenState extends State<CardScanScreen>
           left: 28,
           right: 28,
           child: ScannerStatusPill(
-            text: _capturing
+            text: capturing
                 ? (front ? 'Captured front' : 'Reading details…')
                 : _locked
                 ? 'Hold still'
                 : front
                 ? 'Reads automatically when steady'
                 : 'Turn the card over in the frame',
-            locked: _locked || _capturing,
+            locked: _locked || capturing,
           ),
         ),
         Positioned(
@@ -658,137 +565,57 @@ class _CardScanScreenState extends State<CardScanScreen>
           child: ScannerActionDock(
             onCapture: _capture,
             onPickMedia: _pickFromGallery,
-            onToggleFlash: _toggleTorch,
-            flashOn: _torchOn,
-            flashAvailable: _torchSupported,
-            busy: _capturing || _pickingMedia,
+            onToggleFlash: toggleTorch,
+            flashOn: torchOn,
+            flashAvailable: torchSupported,
+            busy: capturing || pickingMedia,
             secondaryLabel: front ? 'Type it instead' : 'This side is blank',
-            onSecondaryTap: () => unawaited(_openReview(includeBack: false)),
+            onSecondaryTap: _typeInstead,
           ),
         ),
       ],
     );
   }
 
-  Widget _permission() {
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 8, 24, 28),
-        child: Column(
-          children: <Widget>[
-            Align(
-              alignment: Alignment.centerLeft,
-              child: ScannerGlassButton(
-                icon: CupertinoIcons.xmark,
-                semanticLabel: 'Close',
-                onTap: () => Navigator.of(context).pop(),
-              ),
-            ),
-            const Spacer(),
-            Icon(
-              CupertinoIcons.camera,
-              color: Colors.white.withValues(alpha: 0.56),
-              size: 56,
-            ),
-            const SizedBox(height: 22),
-            Text(
-              'Camera access needed',
-              textAlign: TextAlign.center,
-              style: AppFonts.ui(
-                color: Colors.white,
-                fontSize: 24,
-                fontWeight: FontWeight.w700,
-                letterSpacing: -0.5,
-              ),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              'Allow camera access to scan your card, or pick a photo from your library.',
-              textAlign: TextAlign.center,
-              style: AppFonts.ui(
-                color: Colors.white.withValues(alpha: 0.64),
-                fontSize: 15,
-                height: 1.4,
-              ),
-            ),
-            const SizedBox(height: 28),
-            ScannerOutlineButton(
-              label: 'Open Settings',
-              primary: true,
-              onTap: openAppSettings,
-            ),
-            const SizedBox(height: 12),
-            ScannerOutlineButton(
-              label: 'Choose from Photos',
-              onTap: _pickFromGallery,
-            ),
-            const SizedBox(height: 12),
-            CupertinoButton(
-              onPressed: () => unawaited(_openReview(includeBack: false)),
-              child: Text(
-                'Type it instead',
-                style: AppFonts.ui(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w500,
-                  color: Colors.white.withValues(alpha: 0.84),
-                ),
-              ),
-            ),
-            const Spacer(),
-          ],
-        ),
-      ),
-    );
-  }
+  void _typeInstead() => unawaited(_openReview(includeBack: false));
 
-  Widget _error() {
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 8, 24, 28),
-        child: Column(
-          children: <Widget>[
-            Align(
-              alignment: Alignment.centerLeft,
-              child: ScannerGlassButton(
-                icon: CupertinoIcons.xmark,
-                semanticLabel: 'Back',
-                onTap: _back,
-              ),
-            ),
-            const Spacer(),
-            Text(
-              _errorMessage,
-              textAlign: TextAlign.center,
-              style: AppFonts.ui(
-                color: Colors.white,
-                fontSize: 20,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 24),
-            ScannerOutlineButton(
-              label: 'Try again',
-              primary: true,
-              onTap: () {
-                setState(() => _state = _ScanState.scanning);
-                if (_controller == null || !_controller!.value.isInitialized) {
-                  unawaited(_initCamera());
-                } else {
-                  unawaited(_startReading());
-                }
-              },
-            ),
-            const SizedBox(height: 12),
-            ScannerOutlineButton(
-              label: 'Type it instead',
-              onTap: () => unawaited(_openReview(includeBack: false)),
-            ),
-            const Spacer(),
-          ],
+  Widget _permission() => ScannerPermissionView(
+    message:
+        'Allow camera access to scan your card, or pick a photo from your library.',
+    closeLabel: 'Close',
+    settingsLabel: 'Open Settings',
+    manualLabel: 'Type it instead',
+    onClose: () => Navigator.of(context).pop(),
+    onPickMedia: _pickFromGallery,
+    onManual: _typeInstead,
+  );
+
+  Widget _error() => ScannerMessageView(
+    closeLabel: 'Back',
+    onClose: _back,
+    children: <Widget>[
+      Text(
+        errorMessage,
+        textAlign: TextAlign.center,
+        style: AppFonts.ui(
+          color: Colors.white,
+          fontSize: 20,
+          fontWeight: FontWeight.w600,
         ),
       ),
-    );
-  }
+      const SizedBox(height: 24),
+      ScannerOutlineButton(
+        label: 'Try again',
+        primary: true,
+        onTap: () {
+          setState(() => phase = ScanPhase.scanning);
+          unawaited(cameraReady ? startReading() : initCamera());
+        },
+      ),
+      const SizedBox(height: 12),
+      ScannerOutlineButton(label: 'Type it instead', onTap: _typeInstead),
+    ],
+  );
 }
 
 /// Plays the cinematic scan sweep over the cleanly cropped card photo and

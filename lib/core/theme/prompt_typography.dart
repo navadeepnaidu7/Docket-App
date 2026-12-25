@@ -70,15 +70,6 @@ extension PromptTypography on TextTheme {
         letterSpacing: -0.2,
       );
 
-  /// Section heading on the review screen.
-  TextStyle promptSectionLabel(ColorScheme scheme) =>
-      (labelSmall ?? const TextStyle()).copyWith(
-        fontSize: 12,
-        fontWeight: FontWeight.w600,
-        letterSpacing: 0.6,
-        color: AppTokens.tertiaryLabel(scheme),
-      );
-
   /// Left column of a review row.
   TextStyle promptReviewLabel(ColorScheme scheme) =>
       (bodyMedium ?? const TextStyle()).copyWith(

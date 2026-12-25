@@ -148,17 +148,6 @@ class _SwitchLink extends StatelessWidget {
   }
 }
 
-/// Opens the passport-kind choice directly, skipping the Documents step.
-///
-/// The easter-egg drawer's "add passport" shortcut is already specific about
-/// what it is adding, so it roots the sheet one level in.
-Future<void> showPassportKindMenu({
-  required BuildContext context,
-  required void Function(bool isEPassport) onSelect,
-}) {
-  return showMorphSheet(context: context, root: _passportKindStep(onSelect));
-}
-
 /// E-passport versus regular — told apart by the artwork, since the chip symbol
 /// on the cover is exactly how the two differ in the hand.
 MorphStep _passportKindStep(void Function(bool isEPassport) onSelect) {

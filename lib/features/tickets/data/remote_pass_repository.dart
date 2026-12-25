@@ -33,7 +33,6 @@ abstract final class PassApiPaths {
 
   static const String passes = '/v1/passes';
   static String passById(String id) => '/v1/passes/$id';
-  static String liveStatus(String id) => '/v1/passes/$id/live';
   static String code(String id) => '/v1/passes/$id/code';
   static const String extract = '/tickets/extract';
   static const String tickets = '/tickets';

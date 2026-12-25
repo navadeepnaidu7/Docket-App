@@ -87,12 +87,11 @@
                 <data android:mimeType="application/pdf" />
             </intent-filter>
         </activity>
-        <!-- Face and barcode models are no longer bundled in the APK. Ask Play
-             Services to fetch them right after install rather than on first
-             scan. Text recognition stays bundled and needs no entry here. -->
+        <!-- The barcode model is not bundled in the APK. Ask Play Services to
+             fetch it right after install rather than on first scan. Text recognition stays bundled and needs no entry here. -->
         <meta-data
             android:name="com.google.mlkit.vision.DEPENDENCIES"
-            android:value="face,barcode" />
+            android:value="barcode" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

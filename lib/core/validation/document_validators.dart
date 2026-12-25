@@ -1,5 +1,3 @@
-import 'package:flutter/foundation.dart';
-
 /// Shared validation helpers ("exceptions") for document data entry.
 /// Used by ID entry, passport entry, and post-scan preview confirm flows.
 class DocumentValidators {
@@ -251,6 +249,3 @@ class DocumentValidators {
 
 /// Lightweight enum to avoid importing full IdDocumentType in core.
 enum IdDocumentTypeForValidation { pan, aadhaar, passport }
-
-@visibleForTesting
-DateTime? debugTryParseYmd(String raw) => DocumentValidators.tryParseYmd(raw);

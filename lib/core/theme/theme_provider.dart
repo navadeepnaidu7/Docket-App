@@ -168,11 +168,6 @@ final resolvedThemeModeProvider = Provider<ThemeMode>((ref) {
   return ref.watch(themeControllerProvider).resolvedMode;
 });
 
-/// Full settings for Appearance UI.
-final themeSettingsProvider = Provider<ThemeSettings>((ref) {
-  return ref.watch(themeControllerProvider).settings;
-});
-
 class ThemeController extends StateNotifier<ThemeControllerState>
     with WidgetsBindingObserver {
   ThemeController()

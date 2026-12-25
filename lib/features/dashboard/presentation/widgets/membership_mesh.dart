@@ -4,6 +4,7 @@ import 'dart:ui' show lerpDouble;
 import 'package:flutter/material.dart';
 
 import '../../../../core/dev/dev_flags.dart';
+import '../../../../core/hash/fnv1a.dart';
 import '../../../../core/wallet/wallet_palette.dart';
 import '../../../cards/domain/payment_card.dart';
 import '../../../ids/domain/id_document.dart';
@@ -111,30 +112,10 @@ List<Color> membershipBaseColors(List<Color> washes) {
   ];
 }
 
-/// Stable 32-bit hash of an identity string (FNV-1a).
-int meshSeedHash(String seed) {
-  int hash = 0x811c9dc5;
-  for (final int unit in seed.codeUnits) {
-    hash ^= unit;
-    hash = (hash * 0x01000193) & 0xFFFFFFFF;
-  }
-  return hash;
-}
-
 /// Phase in 0..1 derived from [seed] so the mesh is stable per user.
 double meshPhaseForSeed(String seed) {
   if (seed.isEmpty) return 0.18;
-  return (meshSeedHash(seed) % 1000) / 1000.0;
-}
-
-/// Hue-shifts wallet washes so two users with the same documents still differ.
-List<Color> personalizeWashes(List<Color> washes, String seed) {
-  if (washes.isEmpty || seed.isEmpty) return washes;
-  final double shift = (meshSeedHash(seed) % 72).toDouble(); // 0..71°
-  return washes.map((Color c) {
-    final HSLColor hsl = HSLColor.fromColor(c);
-    return hsl.withHue((hsl.hue + shift) % 360.0).toColor();
-  }).toList();
+  return (fnv1a32(seed) % 1000) / 1000.0;
 }
 
 /// Vibrant mesh palette for the small profile squircle.
@@ -156,7 +137,7 @@ List<Color> avatarMeshColors({
     Color(0xFFFFE08A), // soft gold
   ];
 
-  final int hash = meshSeedHash(seed.isEmpty ? 'docket-guest' : seed);
+  final int hash = fnv1a32(seed.isEmpty ? 'docket-guest' : seed);
   final double shift = (hash % 360).toDouble();
   final int start = hash % anchors.length;
 

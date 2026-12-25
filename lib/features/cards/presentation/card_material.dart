@@ -55,10 +55,10 @@ class CardMaterial extends CustomPainter {
     ),
     _ => (
       Color.lerp(surface.background, Colors.white, .28)!,
-      bankArtwork[issuerId]?.accent ?? const Color(0xFFB0BBC8),
+      bankAccents[issuerId] ?? const Color(0xFFB0BBC8),
       Color.lerp(
         surface.background,
-        bankArtwork[issuerId]?.accent ?? Colors.white,
+        bankAccents[issuerId] ?? Colors.white,
         .35,
       )!,
     ),

@@ -2,9 +2,9 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:pdfx/pdfx.dart';
 
 import '../../../../core/theme/app_theme.dart';
+import '../../application/id_media_service.dart';
 import '../../domain/id_attachment.dart';
 
 /// Renders a single attachment preview (image or PDF page 1 bitmap).
@@ -156,44 +156,33 @@ class _AttachmentPreviewState extends State<AttachmentPreview> {
     );
   }
 
-  /// Decrypts attachment bytes and rasterises page one through pdfx.
+  /// Decrypts attachment bytes and rasterises page one through pdfrx.
   ///
   /// Bytes are handled entirely in memory: no temp file, no path handed to
-  /// another app. That is the reason pdfx was chosen over a viewer plugin --
-  /// an external viewer would need plaintext written outside the sandbox,
-  /// giving away exactly what the at-rest encryption protects.
+  /// another app. An external viewer would need plaintext written outside the
+  /// sandbox, giving away exactly what the at-rest encryption protects.
   ///
-  /// Native document and page handles are closed in a finally block; the tray
-  /// builds one of these per attachment, so a leaked handle compounds.
+  /// The native document is disposed in a finally block; the tray builds one of
+  /// these per attachment, so a leaked handle compounds.
   Future<Uint8List?> _renderPdfPage1() async {
     try {
       final bytes = await widget.resolveBytes(widget.attachment);
       if (bytes.isEmpty) return null;
 
-      PdfDocument? document;
+      final document = await openIdPdf(bytes);
       try {
-        document = await PdfDocument.openData(bytes);
-        final page = await document.getPage(1);
-        try {
-          // Rendering at the page's own point size leaves the 216pt hero
-          // visibly soft, so scale up to a sensible raster and let BoxFit do
-          // the rest. Capped so a large-format page cannot allocate wildly.
-          final double longEdge = math.max(page.width, page.height);
-          final double scale = longEdge <= 0
-              ? 1.0
-              : math.min(4.0, 1400 / longEdge);
-
-          final pageImage = await page.render(
-            width: page.width * scale,
-            height: page.height * scale,
-            format: PdfPageImageFormat.jpeg,
-          );
-          return pageImage?.bytes;
-        } finally {
-          await page.close();
-        }
+        final page = document.pages.first;
+        // Rendering at the page's own point size leaves the 216pt hero
+        // visibly soft, so scale up to a sensible raster and let BoxFit do
+        // the rest. Capped so a small page is not blown up past its detail.
+        final double longEdge = math.max(page.width, page.height);
+        final (jpeg, _) = await rasterIdPageJpeg(
+          page,
+          longEdge: math.min(1400, longEdge * 4).round(),
+        );
+        return jpeg;
       } finally {
-        await document?.close();
+        await document.dispose();
       }
     } catch (_) {
       return null;

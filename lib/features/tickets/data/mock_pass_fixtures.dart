@@ -1,3 +1,4 @@
+import '../../../core/format/date_names.dart';
 import '../domain/bus_pass_models.dart';
 import '../domain/movie_pass_models.dart';
 import '../domain/ticket_models.dart';
@@ -24,21 +25,6 @@ String _mockLogoUrl(String file) => '$_tmdbImageBase/w500/$file';
 // fixed dates on purpose — the archive tests group them by month and assert the
 // order.
 
-const List<String> _monthsShort = <String>[
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
-];
-
 DateTime get _today {
   final DateTime now = DateTime.now();
   return DateTime(now.year, now.month, now.day);
@@ -48,7 +34,7 @@ DateTime get _today {
 String _dateIn(int days) {
   final DateTime d = _today.add(Duration(days: days));
   final String dd = d.day.toString().padLeft(2, '0');
-  return '$dd ${_monthsShort[d.month - 1]} ${d.year}';
+  return '$dd ${DateNames.monthsShort[d.month - 1]} ${d.year}';
 }
 
 /// Machine-readable departure [days] from today at [hour]:[minute], local.
@@ -846,6 +832,3 @@ final List<BusPass> mockBusPasses = <BusPass>[
     status: TicketStatus.expired,
   ),
 ];
-
-/// @deprecated Use [mockTrainPasses].
-final List<TrainPass> mockTickets = mockTrainPasses;

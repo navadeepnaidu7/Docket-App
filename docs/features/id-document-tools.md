@@ -78,8 +78,8 @@ unsupported/oversized content, and copy content URIs on a worker thread.
   files are size/header checked and stored byte-for-byte as encrypted originals.
   Scanned values are marked Check; conflicting scanned numbers get an explicit
   choice, and duplicate stored numbers offer Open existing.
-- Password-protected PDFs use pdfrx locally. Passwords are session-only. The older
-  pdfx attachment thumbnail implementation remains compatible and untouched.
+- Password-protected PDFs and attachment thumbnails both render locally via
+  pdfrx. Passwords are session-only.
 - Sharing supports selected text fields (Aadhaar last-four masking by default),
   unchanged original files, and manually redacted/watermarked copies. All PDF pages
   are preserved in flattened copies, within the documented 20-page / 35 MB output

@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../../../../core/format/date_names.dart';
 import '../../domain/bus_pass_models.dart';
 import '../../domain/pass_activity_date.dart';
 import '../../domain/pass_status.dart';
@@ -191,19 +192,9 @@ String _overnightLine(BusPass pass, DateTime? arrival) {
   if (clock == null) return 'Overnight';
   final String day = arrival == null
       ? ''
-      : '${_weekdays[arrival.weekday - 1]} ';
+      : '${DateNames.weekdaysShort[arrival.weekday - 1]} ';
   return 'Overnight, arrives $day${clock.time} ${clock.meridiem}';
 }
-
-const List<String> _weekdays = <String>[
-  'Mon',
-  'Tue',
-  'Wed',
-  'Thu',
-  'Fri',
-  'Sat',
-  'Sun',
-];
 
 /// How long after the scheduled time the face still says "Boarding now"
 /// before treating the coach as underway.

@@ -1,14 +1,10 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../core/assets/app_assets.dart';
 import '../../../core/wallet/wallet_backdrop_tilt.dart';
 import '../../../core/wallet/wallet_card_metrics.dart';
-import '../../../core/haptics/haptic_service.dart';
-import '../../../core/sound/sound_service.dart';
-import '../../../shared/widgets/card_touch_layer.dart';
+import '../../../shared/widgets/flip_tilt_card.dart';
 import '../../../shared/widgets/safe_base64_image.dart';
 
 import '../../passport/domain/passport_profile.dart';
@@ -80,7 +76,7 @@ String _formatIssuingCode(String raw) {
 }
 
 /// Portrait-style Indian Passport card with 3D tilt & single-tap flip.
-class WalletPassportCard extends StatefulWidget {
+class WalletPassportCard extends StatelessWidget {
   const WalletPassportCard({
     super.key,
     required this.profile,
@@ -99,214 +95,36 @@ class WalletPassportCard extends StatefulWidget {
     _PassportPage.warmUp();
   }
 
-  @override
-  State<WalletPassportCard> createState() => _WalletPassportCardState();
-}
-
-class _WalletPassportCardState extends State<WalletPassportCard>
-    with TickerProviderStateMixin {
-  // -- flip --
-  late final AnimationController _flipCtrl;
-  late final Animation<double> _flipAnim;
-  bool _showBack = false;
-  bool _backMounted = false;
-
-  // -- tilt --
-  final _tiltX = ValueNotifier<double>(0);
-  final _tiltY = ValueNotifier<double>(0);
-  late final Listenable _tiltNotifier = Listenable.merge([_tiltX, _tiltY]);
-  bool _dragging = false;
-
-  late Widget _frontCard;
-  late Widget _backCard;
-
-  @override
-  void initState() {
-    super.initState();
-    _flipCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 500),
-    );
-    _flipAnim = CurvedAnimation(
-      parent: _flipCtrl,
-      curve: Curves.easeInOutCubic,
-    );
-
-    _rebuildFaces();
-  }
-
   /// Faces are authored against a fixed canvas and scaled to the card box.
-  void _rebuildFaces() {
-    _frontCard = RepaintBoundary(
-      child: WalletCardCanvas(
-        designSize: WalletCardMetrics.passportCanvas,
-        child: _CardFront(profile: widget.profile),
-      ),
-    );
-    _backCard = RepaintBoundary(
-      child: WalletCardCanvas(
-        designSize: WalletCardMetrics.passportCanvas,
-        child: _CardBack(profile: widget.profile),
-      ),
-    );
-  }
+  static Widget _canvas(Widget face) => WalletCardCanvas(
+    designSize: WalletCardMetrics.passportCanvas,
+    child: face,
+  );
 
   @override
-  void didUpdateWidget(covariant WalletPassportCard oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.profile != widget.profile) {
-      _rebuildFaces();
-    }
-  }
-
-  @override
-  void dispose() {
-    _flipCtrl.dispose();
-    _tiltX.dispose();
-    _tiltY.dispose();
-    super.dispose();
-  }
-
-  void _handleTap() {
-    if (_dragging) return;
+  Widget build(BuildContext context) => FlipTiltCard(
+    aspect: WalletCardMetrics.passportAspect,
+    content: profile,
+    front: () => _canvas(_CardFront(profile: profile)),
+    back: () => _canvas(_CardBack(profile: profile)),
     // Decode the hidden portrait only when details are requested, then retain
     // the page so subsequent flips reuse its image and layout.
-    if (!_backMounted) setState(() => _backMounted = true);
-    HapticService.flip();
-    SoundService.flip();
-    if (_showBack) {
-      _flipCtrl.reverse();
-    } else {
-      _flipCtrl.forward();
-    }
-    _showBack = !_showBack;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (BuildContext context, BoxConstraints constraints) {
-        // Was a hardcoded 570dp tall, full-width box — taller than an iPhone
-        // SE's entire screen and a different shape on every device. Now the
-        // booklet ratio is fixed and the box fits whatever space it is given.
-        final Size card = WalletCardMetrics.resolve(
-          constraints,
-          WalletCardMetrics.passportAspect,
-        );
-
-        return SizedBox(
-          height: card.height,
-          width: card.width,
-          child: CardTouchLayer(
-            tiltX: _tiltX,
-            tiltY: _tiltY,
-            backdropTilt: widget.backdropTilt,
-            onTap: _handleTap,
-            onDragStateChanged: (bool dragging) => _dragging = dragging,
-            onLongPress: widget.onLongPress == null
-                ? null
-                : () {
-                    HapticService.longPress();
-                    SoundService.longPress();
-                    widget.onLongPress!();
-                  },
-            child: AnimatedBuilder(
-              animation: _flipAnim,
-              builder: (context, _) {
-                final double angle = _flipAnim.value * math.pi;
-                final bool isBack = angle > math.pi / 2;
-
-                // Add a smooth scale-down effect at the middle of the flip (angle = pi/2)
-                final double scale =
-                    1.0 - 0.08 * math.sin(_flipAnim.value * math.pi);
-
-                return Transform(
-                  alignment: Alignment.center,
-                  transform: Matrix4.identity()
-                    ..setEntry(3, 2, 0.001)
-                    ..scaleByDouble(scale, scale, 1.0, 1.0)
-                    ..rotateY(angle),
-                  child: AnimatedBuilder(
-                    animation: _tiltNotifier,
-                    builder: (context, child) => Transform(
-                      alignment: Alignment.center,
-                      transform: Matrix4.identity()
-                        ..setEntry(3, 2, 0.001)
-                        ..rotateX(_tiltX.value * 0.14)
-                        ..rotateY(_tiltY.value * 0.14),
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          child!,
-                          Positioned.fill(
-                            child: IgnorePointer(
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(
-                                  _PassportCover.radius,
-                                ),
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    gradient: RadialGradient(
-                                      center: Alignment(
-                                        -0.45 + _tiltY.value * 0.4,
-                                        -0.72 + _tiltX.value * 0.25,
-                                      ),
-                                      radius: 1.2,
-                                      colors: const <Color>[
-                                        Color(0x12FFFFFF),
-                                        Color(0x00FFFFFF),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    child: IndexedStack(
-                      index: isBack ? 0 : 1,
-                      sizing: StackFit.expand,
-                      children: [
-                        Transform(
-                          alignment: Alignment.center,
-                          transform: Matrix4.rotationY(math.pi),
-                          child: _backMounted
-                              ? _backCard
-                              : const SizedBox.expand(),
-                        ),
-                        _frontCard,
-                      ],
-                    ),
-                  ),
-                );
-              },
-            ),
+    lazyBack: true,
+    sheen: (double tiltX, double tiltY) => ClipRRect(
+      borderRadius: BorderRadius.circular(_PassportCover.radius),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: RadialGradient(
+            center: Alignment(-0.45 + tiltY * 0.4, -0.72 + tiltX * 0.25),
+            radius: 1.2,
+            colors: const <Color>[Color(0x12FFFFFF), Color(0x00FFFFFF)],
           ),
-        );
-      },
-    );
-  }
-}
-
-/// One face of the passport card on its design canvas, without the tilt and
-/// tap-flip shell, for surfaces that drive their own motion (onboarding).
-class PassportCardFace extends StatelessWidget {
-  const PassportCardFace({super.key, required this.profile, this.back = false});
-
-  final PassportProfile profile;
-
-  /// The cream data page instead of the cover.
-  final bool back;
-
-  @override
-  Widget build(BuildContext context) {
-    return WalletCardCanvas(
-      designSize: WalletCardMetrics.passportCanvas,
-      child: back ? _CardBack(profile: profile) : _CardFront(profile: profile),
-    );
-  }
+        ),
+      ),
+    ),
+    onLongPress: onLongPress,
+    backdropTilt: backdropTilt,
+  );
 }
 
 // ─── FRONT SIDE ──────────────────────────────────────────────────────────────

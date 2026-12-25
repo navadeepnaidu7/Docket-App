@@ -52,6 +52,19 @@ abstract class NotificationGateway {
   Future<void> dispose();
 }
 
+bool _timeZonesReady = false;
+
+/// Parses the zone database on the first [NotificationGateway.timezone] call
+/// rather than at launch. Every schedule needs a zone looked up from that id,
+/// so nothing can reach the database earlier. Synchronous, so concurrent
+/// callers cannot interleave. The full database is required: devices still
+/// report legacy ids such as Asia/Calcutta.
+void _ensureTimeZones() {
+  if (_timeZonesReady) return;
+  tzdata.initializeTimeZones();
+  _timeZonesReady = true;
+}
+
 class PluginNotificationGateway implements NotificationGateway {
   final _local = FlutterLocalNotificationsPlugin();
   final _taps = StreamController<String>.broadcast();
@@ -77,7 +90,6 @@ class PluginNotificationGateway implements NotificationGateway {
 
   @override
   Future<void> initialize() async {
-    tzdata.initializeTimeZones();
     if (!Platform.isAndroid) return;
     await _local.initialize(
       settings: const InitializationSettings(
@@ -136,8 +148,12 @@ class PluginNotificationGateway implements NotificationGateway {
   }
 
   @override
-  Future<String> timezone() async =>
-      (await FlutterTimezone.getLocalTimezone()).identifier;
+  Future<String> timezone() async {
+    final id = (await FlutterTimezone.getLocalTimezone()).identifier;
+    _ensureTimeZones();
+    return id;
+  }
+
   @override
   Future<bool> permitted() async =>
       await _android?.areNotificationsEnabled() ?? false;

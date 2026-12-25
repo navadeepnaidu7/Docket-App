@@ -98,18 +98,16 @@ androidComponents {
     }
 }
 
-// Swap ML Kit face detection and barcode scanning from the bundled model
-// variants to the Play Services ones: identical API surface (no Dart changes),
-// but the models are fetched by Play Services instead of shipping in the APK.
+// Swap ML Kit barcode scanning from the bundled model variant to the Play
+// Services one: identical API surface (no Dart changes), but the model is
+// fetched by Play Services instead of shipping in the APK.
 // Text recognition stays bundled so MRZ/OCR works offline on a fresh install.
 configurations.all {
-    exclude(group = "com.google.mlkit", module = "face-detection")
     exclude(group = "com.google.mlkit", module = "barcode-scanning")
 }
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
-    implementation("com.google.android.gms:play-services-mlkit-face-detection:17.1.0")
     implementation("com.google.android.gms:play-services-mlkit-barcode-scanning:18.3.1")
 
     implementation("org.jmrtd:jmrtd:0.7.38")

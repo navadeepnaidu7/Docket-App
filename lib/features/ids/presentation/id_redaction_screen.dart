@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../application/encoded_image_ratio.dart';
 import '../application/id_media_service.dart';
 import '../application/id_share_service.dart';
 import 'id_document_ui.dart';
@@ -51,16 +52,6 @@ class _IdRedactionScreenState extends State<IdRedactionScreen> {
     super.dispose();
   }
 
-  Future<void> _addPage(Uint8List bytes) async {
-    final image = await decodeImageFromList(bytes);
-    try {
-      _pages.add(bytes);
-      _ratios.add(image.width / image.height);
-    } finally {
-      image.dispose();
-    }
-  }
-
   Future<void> _load() async {
     try {
       if (widget.isPdf) {
@@ -97,7 +88,12 @@ class _IdRedactionScreenState extends State<IdRedactionScreen> {
           await document.dispose();
         }
       } else {
-        await _addPage(await normaliseIdImage(widget.bytes, longEdge: 2000));
+        final Uint8List page = await normaliseIdImage(
+          widget.bytes,
+          longEdge: 2000,
+        );
+        _ratios.add(await encodedImageRatio(page));
+        _pages.add(page);
       }
     } catch (error) {
       _failure = error is FormatException

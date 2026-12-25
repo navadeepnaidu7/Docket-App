@@ -79,8 +79,8 @@ maintenance at startup, never as render-time work or as an early empty-list swee
 
 ## Viewing, export and platform boundaries
 
-Image/PDF previews render from decrypted memory. `pdfx` provides tray thumbnails; the newer
-reader/import flow uses `pdfrx` for full and password-protected PDFs. See the
+Image/PDF previews render from decrypted memory using `pdfrx` for tray thumbnails,
+full-page reading, and password-protected PDFs. See the
 [ID tools contract](id-document-tools.md) for labels, redacted exports and cleanup.
 
 External opening is an explicit exception to memory-only viewing: `AttachmentOpenService`

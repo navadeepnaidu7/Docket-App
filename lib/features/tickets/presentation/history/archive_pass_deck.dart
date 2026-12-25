@@ -6,6 +6,7 @@ import 'package:flutter/physics.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../../../core/format/date_names.dart';
 import '../../../../core/haptics/haptic_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/wallet/wallet_card_metrics.dart';
@@ -67,12 +68,6 @@ class ArchivePassDeckState extends State<ArchivePassDeck>
   bool _atBoundary = false;
   Duration _lastDetentAt = Duration.zero;
   final Stopwatch _hapticClock = Stopwatch()..start();
-
-  @visibleForTesting
-  double get debugPosition => _position.value;
-
-  @visibleForTesting
-  int get debugFocused => _focused.value;
 
   @override
   void initState() {
@@ -1044,28 +1039,13 @@ class _MonthYear {
   final String year;
   final String spoken;
 
-  static const List<String> _months = <String>[
-    'JAN',
-    'FEB',
-    'MAR',
-    'APR',
-    'MAY',
-    'JUN',
-    'JUL',
-    'AUG',
-    'SEP',
-    'OCT',
-    'NOV',
-    'DEC',
-  ];
-
   factory _MonthYear.of(WalletPassItem item) {
     final DateTime? date = PassActivityDate.of(item);
     if (date == null) {
       return const _MonthYear('DATE', 'UNKNOWN', 'Date unknown');
     }
     return _MonthYear(
-      _months[date.month - 1],
+      DateNames.monthsShort[date.month - 1].toUpperCase(),
       '${date.year}',
       PassActivityDate.monthLabel(date),
     );

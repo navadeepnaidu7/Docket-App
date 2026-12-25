@@ -1,14 +1,12 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/haptics/haptic_service.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/prompt_typography.dart';
-import '../../../core/validation/document_validators.dart';
 import '../../widgets/bounce_tap.dart';
 import '../prompt_step.dart';
 import 'prompt_caret.dart';
@@ -221,102 +219,6 @@ class _PromptTextInputState extends State<PromptTextInput>
           ),
         );
       },
-    );
-  }
-}
-
-/// An inline date wheel.
-///
-/// Deliberately not a sheet. The sheet it replaces wrote the controller only
-/// from `onDateTimeChanged` and had no confirm button, so opening it and
-/// dismissing without scrolling left the field empty — and a user whose date
-/// happened to be the default could never set it at all. Here the value is
-/// seeded on mount and the step's own CTA is the confirmation.
-class PromptDateInput extends StatefulWidget {
-  const PromptDateInput({
-    super.key,
-    required this.value,
-    required this.onChanged,
-    this.mode = PromptDateMode.past,
-  });
-
-  final String value;
-  final ValueChanged<String> onChanged;
-  final PromptDateMode mode;
-
-  @override
-  State<PromptDateInput> createState() => _PromptDateInputState();
-}
-
-enum PromptDateMode { past, future }
-
-class _PromptDateInputState extends State<PromptDateInput> {
-  late DateTime _selected;
-
-  @override
-  void initState() {
-    super.initState();
-    _selected = _initial();
-    // Seed immediately so "opened it and moved on" records a real value.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && widget.value.trim().isEmpty) {
-        widget.onChanged(_format(_selected));
-      }
-    });
-  }
-
-  DateTime get _min => widget.mode == PromptDateMode.past
-      ? DateTime(1900)
-      : DateTime.now().add(const Duration(days: 1));
-
-  DateTime get _max => widget.mode == PromptDateMode.past
-      ? DateTime.now().subtract(const Duration(days: 1))
-      : DateTime(DateTime.now().year + 30);
-
-  DateTime _initial() {
-    final DateTime? parsed = DocumentValidators.tryParseYmd(widget.value);
-    if (parsed != null && !parsed.isBefore(_min) && !parsed.isAfter(_max)) {
-      return parsed;
-    }
-    return widget.mode == PromptDateMode.past
-        ? DateTime(DateTime.now().year - 25, 1, 1)
-        : DateTime(DateTime.now().year + 5, 1, 1);
-  }
-
-  String _format(DateTime d) =>
-      '${d.year}-${d.month.toString().padLeft(2, '0')}-'
-      '${d.day.toString().padLeft(2, '0')}';
-
-  @override
-  Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    final bool isDark = theme.brightness == Brightness.dark;
-
-    return Container(
-      decoration: BoxDecoration(
-        color: AppTokens.groupedFieldFill(theme.colorScheme, isDark: isDark),
-        borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-      ),
-      clipBehavior: Clip.antiAlias,
-      height: 190,
-      child: CupertinoTheme(
-        data: CupertinoThemeData(
-          brightness: theme.brightness,
-          textTheme: CupertinoTextThemeData(
-            dateTimePickerTextStyle: theme.textTheme.promptInput,
-          ),
-        ),
-        child: CupertinoDatePicker(
-          mode: CupertinoDatePickerMode.date,
-          initialDateTime: _selected,
-          minimumDate: _min,
-          maximumDate: _max,
-          onDateTimeChanged: (DateTime d) {
-            _selected = d;
-            widget.onChanged(_format(d));
-          },
-        ),
-      ),
     );
   }
 }

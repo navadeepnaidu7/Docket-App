@@ -7,17 +7,11 @@ import 'package:flutter/material.dart';
 /// `PassCodeView` or draws none at all, because a user cannot tell decorative
 /// code art from the real thing until a scanner rejects it.
 /// See `docs/features/ticket-code-extraction.md`.
-///
-/// Footer height is defined in one place so [TicketShapeClipper] notches
-/// stay aligned with the dashed tear without hand-recomputing pads.
 abstract final class MovieTicketMetrics {
   MovieTicketMetrics._();
 
   /// Vertical scale for glance wallet face (product-tuned).
   static const double glanceTallScale = 1.35;
-
-  /// Width factor vs pass stack (product-tuned).
-  static const double glanceWidthFactor = 0.96;
 
   static const double cornerR = 24;
   static const double notchR = 10;
@@ -34,29 +28,8 @@ abstract final class MovieTicketMetrics {
   static const double heroHorizontalPadding = 14;
 
   static const double tearHeight = 20;
-  static const double footerPadTop = 8;
-  static const double footerPadBottom = 14;
   static const double footerIdGap = 6;
   static const double footerIdLine = 14;
-
-  /// Brand-logo / e-ticket stub under the tear (shared for notch alignment).
-  static double footerBodyHeight({
-    required bool detail,
-    required double scale,
-  }) => (detail ? 82.0 : 64.0) * scale;
-
-  /// Tear row + stub — used for notch placement from the bottom.
-  static double footerStackHeight({
-    required bool detail,
-    required double scale,
-  }) => tearHeight * scale + footerBodyHeight(detail: detail, scale: scale);
-
-  /// Distance from ticket bottom to notch center (middle of tear row).
-  static double notchFromBottom({
-    required bool detail,
-    required double scale,
-  }) =>
-      footerBodyHeight(detail: detail, scale: scale) + (tearHeight * scale) / 2;
 }
 
 /// Rounded ticket with side semicircle cutouts (real clip, no painted fill).

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../../core/assets/app_assets.dart';
+import '../../../../core/format/date_names.dart';
 import '../../../../core/haptics/haptic_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../shared/widgets/bounce_tap.dart';
@@ -82,9 +83,10 @@ class _AccountSummaryState extends State<AccountSummary>
     final double total = (slots * _staggerMs + _wordMs).toDouble();
     final double start = slot * _staggerMs / total;
     final double end = math.min(1, (slot * _staggerMs + _wordMs) / total);
-    return CurvedAnimation(
-      parent: _reveal,
-      curve: Interval(start, end, curve: const Cubic(0.2, 0.8, 0.2, 1)),
+    return _reveal.drive(
+      CurveTween(
+        curve: Interval(start, end, curve: const Cubic(0.2, 0.8, 0.2, 1)),
+      ),
     );
   }
 
@@ -561,9 +563,21 @@ class _AppIconStackState extends State<AppIconStack>
         : widget.apps;
     final int count = shown.length + (extra > 0 ? 1 : 0);
 
-    Widget tileAt(int k) => k < shown.length
-        ? AppIconTile(app: shown[k], size: size, ringColor: widget.ringColor)
-        : _MoreTile(count: extra + 1, size: size, ringColor: widget.ringColor);
+    // Built once here and only moved per frame.
+    final List<Widget> tiles = <Widget>[
+      for (final SummaryApp app in shown)
+        RepaintBoundary(
+          child: AppIconTile(app: app, size: size, ringColor: widget.ringColor),
+        ),
+      if (extra > 0)
+        RepaintBoundary(
+          child: _MoreTile(
+            count: extra + 1,
+            size: size,
+            ringColor: widget.ringColor,
+          ),
+        ),
+    ];
 
     final Listenable motion = Listenable.merge(<Listenable>[
       widget.reveal,
@@ -593,7 +607,7 @@ class _AppIconStackState extends State<AppIconStack>
                   clipBehavior: Clip.none,
                   children: <Widget>[
                     for (int k = 0; k < count; k++)
-                      _place(k, step, size, tileAt(k)),
+                      _place(k, step, size, tiles[k]),
                   ],
                 );
               },
@@ -681,6 +695,9 @@ class AppIconTile extends StatelessWidget {
     final bool dark = Theme.of(context).brightness == Brightness.dark;
     final BorderRadius radius = BorderRadius.circular(size * 0.27);
     final double g = size * app.glyph;
+    // Twice the drawn size: sharp through the hop, far below the 512 px source.
+    int cacheWidth(double drawn) =>
+        (drawn * 2 * MediaQuery.devicePixelRatioOf(context)).ceil();
 
     Widget logo;
     if (app.svg != null) {
@@ -699,6 +716,7 @@ class AppIconTile extends StatelessWidget {
         app.png!,
         width: size,
         height: size,
+        cacheWidth: cacheWidth(size),
         fit: BoxFit.cover,
         filterQuality: FilterQuality.high,
       );
@@ -707,6 +725,7 @@ class AppIconTile extends StatelessWidget {
         app.png!,
         width: g,
         height: g,
+        cacheWidth: cacheWidth(g),
         fit: BoxFit.contain,
         color: app.tint,
         colorBlendMode: app.tint == null ? null : BlendMode.srcIn,
@@ -885,21 +904,6 @@ class _Summary {
   final List<_Piece> pieces;
   final List<(String, bool)>? caption;
 
-  static const List<String> _months = <String>[
-    'January',
-    'February',
-    'March',
-    'April',
-    'May',
-    'June',
-    'July',
-    'August',
-    'September',
-    'October',
-    'November',
-    'December',
-  ];
-
   static String _n(int n, String one, String many) =>
       '$n ${n == 1 ? one : many}';
 
@@ -1067,7 +1071,7 @@ class _Summary {
       final int days = (hours / 24).round();
       caption = <(String, bool)>[
         ('Busiest in ', false),
-        (_months[peak.$2 - 1], true),
+        (DateNames.months[peak.$2 - 1], true),
         if (hours >= 1) ...<(String, bool)>[
           (' · about ', false),
           (

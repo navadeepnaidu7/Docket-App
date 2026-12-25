@@ -356,7 +356,7 @@ FlightUpdateLine? describeFlightUpdate(FlightPass pass, FlightUpdate update) {
     FlightUpdateType.cruising => (
       int.tryParse(to) == null
           ? 'Reached cruise'
-          : 'Reached ${_feet(int.parse(to))}',
+          : 'Reached ${FlightFormat.thousands(int.parse(to))} ft',
       '',
       FlightUpdateKind.cruise,
       FlightStatusTone.neutral,
@@ -427,17 +427,6 @@ String _airborneDetail(FlightPass pass) {
   return 'After ${FlightFormat.compact(on.instant.difference(off.instant))} in the air';
 }
 
-/// "36,000 ft".
-String _feet(int ft) {
-  final String digits = ft.toString();
-  final StringBuffer out = StringBuffer();
-  for (int i = 0; i < digits.length; i++) {
-    if (i > 0 && (digits.length - i) % 3 == 0) out.write(',');
-    out.write(digits[i]);
-  }
-  return '$out ft';
-}
-
 String _article(String noun) {
   if (noun.isEmpty) return 'a';
   final int c = noun.codeUnitAt(0) | 32; // ASCII tolower
@@ -494,7 +483,7 @@ String flightSituationLine(FlightPass pass, DateTime now) {
     }
     final int? ft = int.tryParse(phase?.to ?? '') ?? live!.altitudeFt;
     if (phase != null && ft != null && ft > 0) {
-      return 'Cruising at ${_feet(ft)}.';
+      return 'Cruising at ${FlightFormat.thousands(ft)} ft.';
     }
     return 'In the air from ${pass.origin.displayCity}.';
   }

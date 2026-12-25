@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/dev/dev_config.dart';
 import '../../../core/dev/dev_flags_provider.dart';
+import '../../../core/format/date_names.dart';
 import '../../tickets/application/api_providers.dart';
 import '../../tickets/application/pass_list_provider.dart';
 import '../../tickets/application/pending_pass_queue.dart';
@@ -55,22 +56,8 @@ class AuthSession {
   String get joinedLabel {
     final DateTime? at = joinedAt;
     if (at == null) return '';
-    const List<String> months = <String>[
-      'January',
-      'February',
-      'March',
-      'April',
-      'May',
-      'June',
-      'July',
-      'August',
-      'September',
-      'October',
-      'November',
-      'December',
-    ];
     final DateTime local = at.toLocal();
-    return '${months[local.month - 1]} ${local.year}';
+    return '${DateNames.months[local.month - 1]} ${local.year}';
   }
 
   String get membershipNumber {

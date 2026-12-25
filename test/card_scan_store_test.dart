@@ -9,6 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 class _FakeSecureStorage extends Fake implements FlutterSecureStorage {
   final Map<String, String> values = <String, String>{};
+  bool shouldThrowOnRead = false;
+  bool shouldThrowOnWrite = false;
 
   @override
   Future<String?> read({
@@ -20,6 +22,7 @@ class _FakeSecureStorage extends Fake implements FlutterSecureStorage {
     AppleOptions? mOptions,
     WindowsOptions? wOptions,
   }) async {
+    if (shouldThrowOnRead) throw Exception('KeyStore storage read failure');
     return values[key];
   }
 
@@ -34,6 +37,7 @@ class _FakeSecureStorage extends Fake implements FlutterSecureStorage {
     AppleOptions? mOptions,
     WindowsOptions? wOptions,
   }) async {
+    if (shouldThrowOnWrite) throw Exception('KeyStore storage write failure');
     if (value == null) {
       values.remove(key);
     } else {
@@ -126,6 +130,113 @@ void main() {
     );
     expect(store.keyUnreadable, isTrue);
     expect(storage.values.containsKey(cardScanKeyName), isFalse);
+  });
+
+  test('a failed key read or write blocks every later write', () async {
+    storage.shouldThrowOnRead = true;
+    await expectLater(
+      store.save(cardId: 'card-1', side: 'front', file: source),
+      throwsStateError,
+    );
+    storage.shouldThrowOnRead = false;
+    expect(store.keyUnreadable, isTrue);
+    await expectLater(
+      store.save(cardId: 'card-1', side: 'front', file: source),
+      throwsStateError,
+    );
+
+    CardScanStore.resetKeyStateForTest();
+    storage.shouldThrowOnWrite = true;
+    await expectLater(
+      store.save(cardId: 'card-1', side: 'front', file: source),
+      throwsStateError,
+    );
+    expect(store.keyUnreadable, isTrue);
+    expect(storage.values, isEmpty);
+  });
+
+  test('an undecodable key is refused and left in place', () async {
+    storage.values[cardScanKeyName] = 'not base64!';
+    await expectLater(
+      store.save(cardId: 'card-1', side: 'front', file: source),
+      throwsStateError,
+    );
+    expect(store.keyUnreadable, isTrue);
+    expect(storage.values[cardScanKeyName], 'not base64!');
+  });
+
+  test('a scan folder that cannot be listed counts as populated', () async {
+    // A file where the folder belongs makes listing throw.
+    await File(_join(tempDir.path, 'card_scans')).writeAsBytes(<int>[1]);
+    await expectLater(
+      store.save(cardId: 'card-1', side: 'front', file: source),
+      throwsStateError,
+    );
+    expect(store.keyUnreadable, isTrue);
+    expect(storage.values, isEmpty);
+  });
+
+  test('replacing a photo leaves only the new one', () async {
+    await store.save(cardId: 'card-1', side: 'front', file: source);
+    await source.writeAsBytes(<int>[1, 2]);
+    final CardScanRef saved = await store.save(
+      cardId: 'card-1',
+      side: 'front',
+      file: source,
+    );
+    expect(await store.read(cardId: 'card-1', scan: saved), <int>[1, 2]);
+    final Directory dir = Directory(
+      _join(tempDir.path, 'card_scans', 'card-1'),
+    );
+    expect(await dir.list().length, 1);
+  });
+
+  test('a replacement that fails to write keeps the previous photo', () async {
+    final CardScanRef saved = await store.save(
+      cardId: 'card-1',
+      side: 'front',
+      file: source,
+    );
+    // A folder where the temp file belongs makes the write itself fail.
+    await Directory(
+      _join(tempDir.path, 'card_scans', 'card-1', 'front.enc.tmp'),
+    ).create();
+    await source.writeAsBytes(<int>[1, 2]);
+    await expectLater(
+      store.save(cardId: 'card-1', side: 'front', file: source),
+      throwsA(isA<FileSystemException>()),
+    );
+    expect(await store.read(cardId: 'card-1', scan: saved), <int>[
+      9, 8, 7, 6, 5, 4, //
+    ]);
+  });
+
+  test('an interrupted write is swept and never read as a photo', () async {
+    final CardScanRef saved = await store.save(
+      cardId: 'card-1',
+      side: 'front',
+      file: source,
+    );
+    final File temp = File(
+      _join(tempDir.path, 'card_scans', 'card-1', 'front.enc.tmp'),
+    );
+    await temp.writeAsBytes(<int>[1, 2, 3]);
+    expect(await store.read(cardId: 'card-1', scan: saved), hasLength(6));
+
+    await store.sweepOrphans(<String>{'card-1'});
+    expect(await temp.exists(), isFalse);
+    expect(await store.read(cardId: 'card-1', scan: saved), hasLength(6));
+  });
+
+  test('an interrupted write alone does not block the first key', () async {
+    final File temp = File(
+      _join(tempDir.path, 'card_scans', 'old', 'front.enc.tmp'),
+    );
+    await temp.create(recursive: true);
+
+    await store.save(cardId: 'card-1', side: 'front', file: source);
+    expect(store.keyUnreadable, isFalse);
+    expect(storage.values.containsKey(cardScanKeyName), isTrue);
   });
 
   test('the sweep keeps live cards and deletes the rest', () async {

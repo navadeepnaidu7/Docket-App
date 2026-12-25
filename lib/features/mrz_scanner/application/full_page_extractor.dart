@@ -1,3 +1,5 @@
+import '../../../core/format/date_names.dart';
+
 /// Heuristic extractor for the visual zone of a passport data page.
 ///
 /// Uses regex patterns on raw OCR text to find name, dates, nationality, etc.
@@ -138,22 +140,7 @@ class FullPageExtractor {
   }
 
   static String _monthNum(String name) {
-    const months = [
-      'jan',
-      'feb',
-      'mar',
-      'apr',
-      'may',
-      'jun',
-      'jul',
-      'aug',
-      'sep',
-      'oct',
-      'nov',
-      'dec',
-    ];
-    final idx = months.indexWhere((m) => name.toLowerCase().startsWith(m));
-    return (idx + 1).toString().padLeft(2, '0');
+    return (DateNames.monthNumber(name) ?? 0).toString().padLeft(2, '0');
   }
 
   // ── Place of birth ────────────────────────────────────────────────────────
@@ -185,6 +172,4 @@ class FullPageData {
   final String issuingCountry;
   final String dateOfIssue;
   final String placeOfBirth;
-
-  bool get hasAnyData => fullName.isNotEmpty || issuingCountry.isNotEmpty;
 }

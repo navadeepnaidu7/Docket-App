@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/dev/dev_flags.dart';
+import '../../../core/format/date_names.dart';
 import '../../../core/haptics/haptic_service.dart';
 import '../../../shared/widgets/apple_sheet.dart';
 import '../../../shared/widgets/document_date_picker.dart';
@@ -454,24 +455,10 @@ String? _formatDob(String raw) {
   if (s.contains('-') && s.length >= 10) {
     final List<String> p = s.split('-');
     if (p.length == 3) {
-      const List<String> months = <String>[
-        'Jan',
-        'Feb',
-        'Mar',
-        'Apr',
-        'May',
-        'Jun',
-        'Jul',
-        'Aug',
-        'Sep',
-        'Oct',
-        'Nov',
-        'Dec',
-      ];
       final int? m = int.tryParse(p[1]);
       final int? d = int.tryParse(p[2]);
       if (m != null && m >= 1 && m <= 12 && d != null) {
-        return '$d ${months[m - 1]} ${p[0]}';
+        return '$d ${DateNames.monthsShort[m - 1]} ${p[0]}';
       }
     }
   }

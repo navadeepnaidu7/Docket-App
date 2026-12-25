@@ -76,7 +76,6 @@ void registerAssetLicenses() {
       'RobotoMono',
       'NotoSansDevanagari',
       'Geist',
-      'InstrumentSerif',
     ]) {
       yield LicenseEntryWithLineBreaks(<String>[
         'Google Fonts ($family)',
@@ -91,10 +90,7 @@ void registerAssetLicenses() {
       'Weather illustrations are original Docket artwork.',
     );
     yield const LicenseEntryWithLineBreaks(
-      <String>[
-        'Pass category icons (assets/passes/icons)',
-        'Interface icons (assets/icons)',
-      ],
+      <String>['Interface icons (assets/icons)'],
       'Line icons from Lucide (https://lucide.dev), stroke-width reduced '
       'from 2 to 1.5; geometry unmodified.\n'
       '\n'

@@ -7,6 +7,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../core/theme/app_theme.dart';
 import '../../domain/flight_geo.dart';
+import '../../domain/flight_format.dart';
 import '../../domain/flight_pass_models.dart';
 import 'flight_aircraft_painter.dart';
 import 'flight_map_land.dart';
@@ -51,6 +52,7 @@ class FlightRouteMap extends StatefulWidget {
 
 class _FlightRouteMapState extends State<FlightRouteMap>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  final BackdropKey _chipBackdrop = BackdropKey();
   late final AnimationController _pulse = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 2200),
@@ -158,10 +160,14 @@ class _FlightRouteMapState extends State<FlightRouteMap>
               left: 12,
               top: 12,
               right: 12,
-              child: Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: _chips(p, live, colors),
+              // The chips never overlap, so they can share one blur pass.
+              child: BackdropGroup(
+                backdropKey: _chipBackdrop,
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: _chips(p, live, colors),
+                ),
               ),
             ),
           ],
@@ -192,7 +198,7 @@ class _FlightRouteMapState extends State<FlightRouteMap>
       if (live!.groundSpeedKt case final int kt when kt > 0)
         _MapChip(colors: colors, text: '$kt', unit: 'kt'),
       if (live.altitudeFt case final int ft when ft > 0)
-        _MapChip(colors: colors, text: _thousands(ft), unit: 'ft'),
+        _MapChip(colors: colors, text: FlightFormat.thousands(ft), unit: 'ft'),
     ];
   }
 }
@@ -242,7 +248,7 @@ class _MapChip extends StatelessWidget {
     );
     return ClipRRect(
       borderRadius: BorderRadius.circular(99),
-      child: BackdropFilter(
+      child: BackdropFilter.grouped(
         filter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
         child: Container(
           height: 28,
@@ -623,7 +629,8 @@ class _Shading {
     final Float64List colFactor = _colFactorScratch;
     final Float64List colLon = grid.colLonDeg;
     for (int col = 0; col < colsLen; col += stride) {
-      final double haRad = ((baseMinutes + 4 * colLon[col]) / 4 - 180) * degToRad;
+      final double haRad =
+          ((baseMinutes + 4 * colLon[col]) / 4 - 180) * degToRad;
       colFactor[col] = cosDecl * math.cos(haRad);
     }
 
@@ -655,7 +662,8 @@ class _Shading {
     // Pass 1: classify each dot into its exact bucket via 2 muls + 1 LUT lookup.
     for (int idx = 0; idx < n; idx++) {
       final int row = rows[idx];
-      final double sinEl = rowSinTerm[row] + rowCosLat[row] * colFactor[cols[idx]];
+      final double sinEl =
+          rowSinTerm[row] + rowCosLat[row] * colFactor[cols[idx]];
       final int b;
       if (sinEl >= _lutMax) {
         b = steps;
@@ -931,14 +939,4 @@ class _PlaneOverlayPainter extends CustomPainter {
       old.geom.planeAngle != geom.planeAngle ||
       old.pulsing != pulsing ||
       old.colors.isDark != colors.isDark;
-}
-
-String _thousands(int v) {
-  final String s = v.toString();
-  final StringBuffer out = StringBuffer();
-  for (int i = 0; i < s.length; i++) {
-    if (i > 0 && (s.length - i) % 3 == 0) out.write(',');
-    out.write(s[i]);
-  }
-  return out.toString();
 }

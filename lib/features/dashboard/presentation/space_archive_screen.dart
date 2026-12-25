@@ -3,6 +3,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../../core/format/date_names.dart';
 import '../../../core/haptics/haptic_service.dart';
 import '../../../core/motion/smooth_curves.dart';
 import '../../cards/domain/payment_card.dart';
@@ -828,20 +829,6 @@ class _SpaceArchiveScreenState extends ConsumerState<SpaceArchiveScreen> {
   }
 
   String _formatDateLabel(DateTime dt) {
-    final List<String> months = <String>[
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
-    return '${dt.day} ${months[dt.month - 1]} ${dt.year}';
+    return '${dt.day} ${DateNames.monthsShort[dt.month - 1]} ${dt.year}';
   }
 }

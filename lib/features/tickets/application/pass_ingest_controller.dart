@@ -40,7 +40,6 @@ final class FilePassIngestRequest extends PassIngestRequest {
 sealed class PassIngestUiState {
   const PassIngestUiState();
 
-  bool get isRunning => this is PassIngestRunning;
   bool get isIdle => this is PassIngestIdle;
 }
 
